@@ -67,12 +67,16 @@ Strikee Bowling 這類 App 的核心都是「用手機影片量測」，而不�
 > 累積角度只累加可信樣本。
 
 > ⚠️ **關鍵細節 4**：不要對裁切圖做雙線性重採樣。
-> 指孔特徵只有 2~3px 半徑，重採樣���把高對比邊緣糊掉，
+> 指孔特徵只有 2~3px 半徑，重採樣會把高對比邊緣糊掉，
 > 讓旋轉比對完全失效（實測每幀都判成 0°）。中心點用整數對齊就好。
 
 ### 5. 線路
 
 - **板位（board）**：球道寬 41.5" 分成 39 板，由橫向位置換算
+  ⚠️ **板號從「右邊」算起**（投球者面向瓶台時的右手邊）：
+  1 板在最右、39 板在最左；右手球的 pocket 是 **7-10 板**。
+  這是保齡球轉播畫面與教練線路圖的慣例，
+  本 App 的板位輸出直接對應這個慣例（`boardToIn` / `inToBoard` 互相反轉）。
 - **入射角**：箭頭列前後軌跡切線的夾角
 - **折返點（breakpoint）**：軌跡斜率變化最劇烈的位置，也就是球開始「鉤」的地方
 
@@ -85,7 +89,40 @@ Strikee Bowling 這類 App 的核心都是「用手機影片量測」，而不�
 | 球道寬度 | 41.5 吋（±0.5 吋容許） |
 | 目標箭頭列 | 從 foul line 起 12–16 呎（預設 15 呎 = 180 吋） |
 | 箭頭間隔 | 每 5 板一個，共 7 個 |
-| 板數 | 39 板 |
+| 板數 | 39 板（編號從右算，1 板在最右） |
+
+---
+
+## Android App（原生封裝）
+
+除了網頁版，也有真正的 Android App（Capacitor 封裝，WebView 內跑同一份程式碼）。
+
+- **下載頁**：<https://mapledesire-boop.github.io/bowling-tracker/download.html>
+- **APK 直連**：<https://mapledesire-boop.github.io/bowling-tracker/dist/bowling-tracker-debug.apk>
+- 套件名稱：`com.fengle.bowlingtracker`，App 名「球速分析」，Android 6.0 以上
+- 權限：`CAMERA`（即時量測）、`INTERNET`（記錄同步）
+
+**為什麼 App 形式比較好**
+
+| 面向 | App | 網頁版 |
+|---|---|---|
+| 權限 | 相機權限一次授權、用途清楚 | 每次開新分頁可能再跳權限框 |
+| 體驗 | 獨立圖示、離線可用、不會被關掉 | 靠「加入主畫面」模擬 |
+| 上架 | 可直接發 Google Play | PWA 需 TWA 包一層，審查較麻煩 |
+| 隱私 | 影片留本機（架構本來就如此） | 同左 |
+
+**建置方式**（本機無 Android Studio 時）
+
+```bash
+npm install @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+mkdir -p www && cp index.html engine.js live.js sw.js manifest.json www/ && cp -r icons www/
+npx cap add android && npx cap sync android
+cd android && ./gradlew assembleDebug     # 需要 JDK 21 + Android SDK 35
+```
+
+輸出：`android/app/build/outputs/apk/debug/app-debug.apk`
+
+目前是 debug 簽章，上架前需要正式 keystore 簽章。
 
 ---
 
