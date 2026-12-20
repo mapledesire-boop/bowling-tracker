@@ -1416,6 +1416,9 @@ window.__btLive = {
   get worker() { return { ok: liveWorkerOk, ready: liveWorkerReady }; },
   reset() { if (liveWorkerOk) resetLiveWorker(); else if (liveAn) liveAn.reset(); },
   arm() { if (liveWorkerOk) resetLiveWorker(); else if (liveAn) liveAn.arm(); },
+  /* 除錯／測試用：手動觸發畫面上的疊圖 */
+  overlay(out) { drawVideoOverlay(out); },
+  setSize(w, h) { liveW = w; liveH = h; },
 };
 
 /* ============================================================
