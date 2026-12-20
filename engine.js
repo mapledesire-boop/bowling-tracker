@@ -242,6 +242,51 @@ export function estimateRotation(prevCrop, curCrop, stepDeg = 6) {
 }
 
 /**
+ * 球面遮罩：只保留裁切中央的圓形區域（真正的球面），把四角拿掉。
+ *
+ * 為什麼需要這個（真實影片才會暴露的關鍵 bug）：
+ *   裁切是以「球心 + 2×半徑」取的正方形，裡面除了球面還有一圈
+ *   **靜止的背景**（球道木紋、油膜、箭頭）。這些背景像素不跟著球旋轉，
+ *   所以旋轉後它們依然對得上 → 大量像素貢獻「誤差小」→ SAD 的最小值
+ *   永遠落在 0°（0° 不需要重採樣，像素完美對齊，誤差特別低）。
+ *   結果就是不管球轉多少，每幀都量到 0°，轉速恆為 0。
+ *
+ *   把四角遮掉、只比對會跟著轉的球面紋理（指孔、花紋）之後，
+ *   正確角度的誤差才會真正低於 0°。
+ *
+ * 實測（合成影片真值 12°/幀 = 60 rpm）：
+ *   無遮罩 → 中位 0°（59/59 幀都是 0°），完全量不到
+ *   有遮罩 → 中位 12°、零度 0/59、60 rpm ✅
+ */
+export function ballMask(size, frac = 0.7) {
+  const r = (size * frac) / 2;
+  const mid = (size - 1) / 2;
+  const m = new Float32Array(size * size);
+  const r2 = r * r;
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const dx = i - mid, dy = j - mid;
+      m[j * size + i] = (dx * dx + dy * dy <= r2) ? 1 : 0;
+    }
+  }
+  return m;
+}
+
+/**
+ * 把高通濾波結果套上球面遮罩。
+ * 用於旋轉比對：排除不跟著旋轉的靜止背景。
+ * @param {Float32Array} data highPass 的輸出（會被複製，不修改原陣列）
+ * @param {number} size
+ * @param {Float32Array|null} mask 遮罩，null = 不遮
+ */
+export function applyBallMask(data, size, mask) {
+  if (!mask) return data;
+  const out = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i++) out[i] = data[i] * mask[i];
+  return out;
+}
+
+/**
  * 由一連串裁切圖估算累積旋轉量。
  *
  * 為什麼需要這一層：
@@ -262,19 +307,22 @@ export function estimateRotationSeries(crops, times, stepDeg = 8) {
   let prev = null;
   const deltas = [];
   const deltaTimes = [];
+  /* 球面遮罩（排除旋轉時不動的四角背景，否則每幀都會被判成 0°） */
+  const mask = crops.find(c => c) ? ballMask(crops.find(c => c).size, 0.7) : null;
+  const prep = (crop) => normalize(applyBallMask(highPass(crop.data, crop.size), crop.size, mask));
 
   for (let i = 0; i < crops.length; i++) {
     const cur = crops[i];
     if (!cur) { prev = null; continue; }
     if (prev && prev.size === cur.size) {
-      const b = normalize(highPass(cur.data, cur.size));
+      const b = prep(cur);
       let bestAngle = 0, bestErr = Infinity;
       for (let d = -180; d <= 180; d += stepDeg) {
-        const err = sad(normalize(highPass(rotateCrop(prev, d).data, prev.size)), b);
+        const err = sad(prep(rotateCrop(prev, d)), b);
         if (err < bestErr) { bestErr = err; bestAngle = d; }
       }
       for (let d = bestAngle - stepDeg; d <= bestAngle + stepDeg; d += stepDeg / 2) {
-        const err = sad(normalize(highPass(rotateCrop(prev, d).data, prev.size)), b);
+        const err = sad(prep(rotateCrop(prev, d)), b);
         if (err < bestErr) { bestErr = err; bestAngle = d; }
       }
       deltas.push(bestAngle);

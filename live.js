@@ -17,7 +17,7 @@
  *    結果跟 engine 的行為不一致（誤差曲線形狀不同），
  *    真值 12°/幀會被判成 0°。複製品是最難 debug 的 bug 來源。
  */
-import { rotateCrop, highPass } from './engine.js';
+import { rotateCrop, highPass, ballMask, applyBallMask } from './engine.js';
 
 /* ============================================================
  * 即時旋轉估計
@@ -44,6 +44,11 @@ export function estimateRotationLive(prevCrop, curCrop, stepDeg = 8, lastDelta =
   const size = prevCrop.size;
   if (!prevCrop || !curCrop || size !== curCrop.size) return null;
 
+  /* 球面遮罩：排除旋轉時不動的四角背景。
+     沒有它，0° 因為「像素完美對齊、不需重採樣」而永遠誤差最小，
+     結果每幀都量成 0°、轉速恆為 0。 */
+  const mask = ballMask(size, 0.7);
+
   const sadL1 = (a, b) => {
     let s = 0;
     for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
@@ -68,10 +73,12 @@ export function estimateRotationLive(prevCrop, curCrop, stepDeg = 8, lastDelta =
      （重寫一份會因為邊界處理差異導致誤差曲線不同，見檔頭說明） */
   const rotSample = (data, deg) => rotateCrop({ data, size }, deg).data;
 
-  const target = normalize(highPass(curCrop.data, curCrop.size));
+  /* 高通 + 球面遮罩：只保留會跟著轉的球面紋理 */
+  const prep = (data) => normalize(applyBallMask(highPass(data, size), size, mask));
+  const target = prep(curCrop.data);
   const cands = [];
   for (let d = -180; d <= 180; d += stepDeg) {
-    const err = sadL1(normalize(highPass(rotateCrop(prevCrop, d).data, prevCrop.size)), target);
+    const err = sadL1(prep(rotSample(prevCrop.data, d)), target);
     cands.push({ d, err });
   }
   const minErr = Math.min(...cands.map(c => c.err));
@@ -82,7 +89,7 @@ export function estimateRotationLive(prevCrop, curCrop, stepDeg = 8, lastDelta =
   /* 細化 argmin */
   let angle = raw.d, err = raw.err;
   for (let d = angle - stepDeg; d <= angle + stepDeg; d += stepDeg / 2) {
-    const e = sadL1(normalize(highPass(rotateCrop(prevCrop, d).data, prevCrop.size)), target);
+    const e = sadL1(prep(rotSample(prevCrop.data, d)), target);
     if (e < err) { err = e; angle = d; }
   }
 
