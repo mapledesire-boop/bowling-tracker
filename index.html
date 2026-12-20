@@ -113,6 +113,37 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
 .hud .chip.on{border-color:rgba(56,189,248,.6);box-shadow:0 0 0 1px rgba(56,189,248,.18)}
 .hud .chip.hot .v{color:#fbbf24}
 .hud .chip.bad .v{color:#fb7185}
+/* ---------- 轉播式五欄數據條 ---------- */
+/* 參考其他投球分析軟體的介面：頂部一排卡片式欄位，
+   每欄一個主要數值 + 一行副資訊（圖示 + 數字）。 */
+.statstrip{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:5px;pointer-events:none;z-index:5}
+.statstrip .st-col{flex:1 1 0;min-width:0;background:rgba(16,22,38,.86);backdrop-filter:blur(10px);
+  border:1px solid rgba(120,160,220,.20);border-radius:10px;padding:5px 4px 6px;text-align:center;
+  line-height:1.1;overflow:hidden}
+.statstrip .st-k{font-size:8.5px;font-weight:700;color:#f0d64a;letter-spacing:.03em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.statstrip .st-v{font-size:15px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;
+  margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.statstrip .st-v small{font-size:9px;color:#9db2d4;font-weight:700;margin-left:1px}
+.statstrip .st-sub{font-size:8.5px;color:#9db2d4;font-weight:600;margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.statstrip .st-target{border-color:rgba(240,214,74,.45);background:rgba(60,52,10,.82)}
+.statstrip .st-speed .st-v{color:#fbbf24}
+.statstrip .st-col.has .st-v{color:#fbbf24}
+.statstrip .st-col.ready{border-color:rgba(56,189,248,.55)}
+
+/* ---------- 校準提示橫幅 ---------- */
+.calbanner{position:absolute;left:50%;top:64px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:8px;max-width:92%;
+  background:rgba(220,50,70,.92);backdrop-filter:blur(8px);
+  border-radius:999px;padding:7px 8px 7px 13px;z-index:8;
+  box-shadow:0 6px 22px rgba(0,0,0,.45)}
+.calbanner-ico{font-size:14px;line-height:1}
+.calbanner-txt{color:#fff;font-size:13px;font-weight:700;white-space:nowrap}
+.calbanner-btn{background:#fff;color:#c9324a;border:0;border-radius:999px;
+  padding:6px 13px;font-size:12.5px;font-weight:800;cursor:pointer;font-family:inherit}
+.calbanner-btn:active{transform:scale(.96)}
+
 .live-lane{position:absolute;left:10px;bottom:10px;width:132px;border-radius:10px;
   background:rgba(8,14,28,.78);backdrop-filter:blur(8px);border:1px solid rgba(120,160,220,.22)}
 .live-badge{position:absolute;right:10px;top:10px;background:rgba(8,14,28,.72);backdrop-filter:blur(8px);
@@ -229,6 +260,42 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
     <div class="vid-wrap" id="vidWrap" style="display:none">
       <video id="video" playsinline muted autoplay></video>
       <canvas class="overlay" id="overlay"></canvas>
+
+      <!-- 轉播式五欄數據條（Target / Laydown / Arrows / Break / Speed） -->
+      <div class="statstrip" id="statStrip">
+        <div class="st-col st-target">
+          <div class="st-k">Target</div>
+          <div class="st-v" id="stTarget">—</div>
+          <div class="st-sub" id="stTargetSub">▾</div>
+        </div>
+        <div class="st-col">
+          <div class="st-k">Laydown</div>
+          <div class="st-v" id="stLaydown">—</div>
+          <div class="st-sub" id="stLaydownSub">◇ —</div>
+        </div>
+        <div class="st-col">
+          <div class="st-k">Arrows</div>
+          <div class="st-v" id="stArrows">—</div>
+          <div class="st-sub" id="stArrowsSub">◇ —</div>
+        </div>
+        <div class="st-col">
+          <div class="st-k">Break</div>
+          <div class="st-v" id="stBreak">—</div>
+          <div class="st-sub" id="stBreakSub">◇ —</div>
+        </div>
+        <div class="st-col st-speed">
+          <div class="st-k">Speed</div>
+          <div class="st-v" id="stSpeed">—</div>
+          <div class="st-sub" id="stSpeedSub">mph</div>
+        </div>
+      </div>
+
+      <!-- 校準提示橫幅（未校準時顯示，導向校準流程） -->
+      <div class="calbanner" id="calBanner" style="display:none">
+        <span class="calbanner-ico">📐</span>
+        <span class="calbanner-txt" id="calBannerTxt">請先設定球道</span>
+        <button class="calbanner-btn" id="btnCalInline">設定球道</button>
+      </div>
       <div class="hud" id="liveHud" style="display:none">
         <div class="chip" id="hudSpeed"><div class="k">球速</div><div class="v">—<small>mph</small></div></div>
         <div class="chip" id="hudRev"><div class="k">轉速</div><div class="v">—<small>rpm</small></div></div>
@@ -367,6 +434,11 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
       <input type="number" id="calLaneWidth" value="41.5" step="0.1"></label>
     <label class="fld"><span>foul line → 箭頭列（英吋，標準 180 = 15 呎）</span>
       <input type="number" id="calArrowDist" value="180" step="1"></label>
+    <label class="fld"><span>目標板位（右手球預設 10 板；左手球 30 板）</span>
+      <input type="number" id="calTargetBoard" value="10" min="1" max="39" step="1"></label>
+    <p class="hint" style="margin-top:4px;font-size:12px">
+      目標板位會顯示在量測畫面最左欄（Target），作為「你的 pocket 在哪裡」的對照基準。
+    </p>
     <button class="btn ghost" id="btnCalReset" style="margin-top:4px">重設為標準規格（不使用校準）</button>
   </div>
 
@@ -437,7 +509,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 /* cache-buster：確保瀏覽器不會拿到舊的 engine.js。
    Service Worker 舊版是 cache-first，會把舊程式留著；
    加上版本參數後，即使 SW 還在，新舊程式也不會混用。 */
-import * as E from './engine.js?v=6';
+import * as E from './engine.js?v=7';
 
 /* ============================================================
  * Firebase
@@ -465,7 +537,7 @@ const DB_REFS = {
  * ========================================================== */
 let authState = { user: null };
 let currentUser = null;
-let cal = { laneWidthIn: 41.5, arrowDistanceIn: 180 };
+let cal = { laneWidthIn: 41.5, arrowDistanceIn: 180, targetBoard: 10 };
 let shots = [];          // 本機紀錄（登入時會與雲端合併）
 let lastResult = null;   // 最近一次量測
 let installEvt = null;
@@ -475,7 +547,12 @@ let analysing = false;
 
 /* 即時量測 */
 let liveOn = false;          // 使用者是否開啟即時量測
-let liveAn = null;           // LiveAnalyzer 實例
+let liveAn = null;           // LiveAnalyzer 實例（主執行緒 fallback）
+let liveWorker = null;       // Web Worker（主路徑：分析在背景執行緒跑）
+let liveWorkerOk = false;    // Worker 是否可用
+let liveWorkerReady = false; // Worker 是否已完成初始化
+let livePending = null;      // 等待 Worker 回覆的 frame Promise
+let liveWorkerSeq = 0;       // Worker 訊息序號，用來配對請求/回應
 let liveCanvas = null, liveCtx = null, liveW = 0, liveH = 0;
 let liveLaneCtx = null;
 let liveRaf = 0;             // requestAnimationFrame 句柄
@@ -674,6 +751,8 @@ async function startCamera() {
     $('captureLive').style.display = 'block';
     $('vidWrap').style.display = 'block';
     $('btnStart').disabled = true;
+    /* 未校準時顯示「請先設定球道」橫幅（導向校準流程） */
+    updateCalBanner();
   } catch (e) {
     console.error(e);
     toast('無法開啟相機：' + (e?.message || e), 'bad');
@@ -737,11 +816,10 @@ function stopRecording() {
 /* ============================================================
  * 即時量測：邊拍邊算
  * ========================================================== */
-import * as L from './live.js?v=6';
+import * as L from './live.js?v=7';
 
 /** 建立（或重建）即時分析器的單應性矩陣 */
-function liveHomography(aw, ah) {
-  if (cal.calibrated && cal.calibSrc && cal.calibDst) {
+function liveHomography(aw, ah) {  if (cal.calibrated && cal.calibSrc && cal.calibDst) {
     const src = cal.calibSrc.map(p => [p[0] * aw, p[1] * ah]);
     return E.solveHomography(src, cal.calibDst);
   }
@@ -749,6 +827,101 @@ function liveHomography(aw, ah) {
     [[0, 0], [aw, 0], [aw, ah], [0, ah]],
     [[0, 0], [cal.laneWidthIn, 0], [cal.laneWidthIn, cal.arrowDistanceIn * 1.6], [0, cal.arrowDistanceIn * 1.6]],
   );
+}
+
+/* ============================================================
+ * 即時量測：Worker（主路徑）+ 主執行緒（fallback）
+ *
+ * 使用者需求：「實時攝影的分析可用手機當計算器」
+ * → 重量的逐幀分析放到 Web Worker 裡跑，
+ *   手機的 CPU 在背景執行緒平行計算，主介面不會卡。
+ * → 全部計算都在手機本機，不經任何伺服器。
+ * ============================================================ */
+
+/** 啟動 Worker（若不可用則退回主執行緒分析） */
+function startLiveWorker() {
+  if (liveWorker) return;
+  try {
+    liveWorker = new Worker('./live-worker.js', { type: 'module' });
+    liveWorkerOk = true;
+    liveWorker.onmessage = (ev) => {
+      const m = ev.data || {};
+      if (m.type === 'result' || m.type === 'final') {
+        const pend = livePending;
+        if (pend) { livePending = null; pend.resolve(m); }
+      } else if (m.type === 'ready') {
+        liveWorkerReady = true;
+      } else if (m.type === 'error') {
+        console.error('live worker error', m.message);
+        const pend = livePending;
+        if (pend) { livePending = null; pend.reject(new Error(m.message)); }
+      }
+    };
+    liveWorker.onerror = (e) => {
+      console.error('live worker failed', e.message || e);
+      liveWorkerOk = false;
+      liveWorker = null;
+      liveWorkerReady = false;
+    };
+  } catch (e) {
+    console.warn('Web Worker 不可用，改用主執行緒分析', e);
+    liveWorkerOk = false;
+    liveWorker = null;
+  }
+}
+
+/** 送出初始化訊息給 Worker */
+function initLiveWorker() {
+  if (!liveWorker) return;
+  liveWorker.postMessage({
+    type: 'init',
+    width: liveW, height: liveH,
+    laneWidthIn: cal.laneWidthIn, arrowDistanceIn: cal.arrowDistanceIn,
+    armFrames: 24,
+    H: liveHomography(liveW, liveH),
+  });
+}
+
+/** 送一幀給 Worker，回傳結果的 Promise */
+function pushFrameToWorker(gray, t) {
+  return new Promise((resolve, reject) => {
+    livePending = { resolve, reject };
+    /* gray 是 Float32Array：用 transferable 零成本轉移給 Worker */
+    const buf = gray.buffer;
+    try {
+      liveWorker.postMessage({ type: 'frame', gray, t }, [buf]);
+    } catch (e) {
+      livePending = null;
+      reject(e);
+    }
+  });
+}
+
+/** 收這一球的最終結果 */
+function finalizeInWorker() {
+  return new Promise((resolve) => {
+    const handler = (ev) => {
+      const m = ev.data || {};
+      if (m.type === 'final') {
+        liveWorker.removeEventListener('message', handler);
+        resolve(m.result);
+      }
+    };
+    liveWorker.addEventListener('message', handler);
+    liveWorker.postMessage({ type: 'finalize' });
+  });
+}
+
+/** 重新建立背景 / 重設 */
+function resetLiveWorker() {
+  if (!liveWorker) return;
+  liveWorker.postMessage({ type: 'reset' });
+}
+
+/** 換單應性（重新校準後） */
+function setWorkerHomography() {
+  if (!liveWorker) return;
+  liveWorker.postMessage({ type: 'homography', H: liveHomography(liveW, liveH) });
 }
 
 function startLive() {
@@ -769,15 +942,21 @@ function startLive() {
   liveCanvas.width = liveW; liveCanvas.height = liveH;
   liveCtx = liveCanvas.getContext('2d', { willReadFrequently: true });
 
-  liveAn = new L.LiveAnalyzer({
-    width: liveW, height: liveH,
-    laneWidthIn: cal.laneWidthIn,
-    arrowDistanceIn: cal.arrowDistanceIn,
-    armFrames: 24,
-  });
-  liveAn.H = liveHomography(liveW, liveH);
-  /* 一定要 arm()，否则 analyzer 停在 idle 不會處理任何幀 */
-  liveAn.arm();
+  /* 主路徑：Worker 在背景執行緒做分析（手機當計算器）。
+     備援：Worker 不可用時退回主執行緒。 */
+  startLiveWorker();
+  if (liveWorkerOk) {
+    initLiveWorker();
+  } else {
+    liveAn = new L.LiveAnalyzer({
+      width: liveW, height: liveH,
+      laneWidthIn: cal.laneWidthIn,
+      arrowDistanceIn: cal.arrowDistanceIn,
+      armFrames: 24,
+    });
+    liveAn.H = liveHomography(liveW, liveH);
+    liveAn.arm();
+  }
 
   $('liveHud').style.display = 'flex';
   $('liveBadge').style.display = 'block';
@@ -800,6 +979,7 @@ function startLive() {
 function stopLive() {
   liveOn = false;
   if (liveRaf) { cancelAnimationFrame(liveRaf); liveRaf = 0; }
+  if (liveWorker) { liveWorker.terminate(); liveWorker = null; liveWorkerOk = false; liveWorkerReady = false; }
   $('liveHud').style.display = 'none';
   $('liveBadge').style.display = 'none';
   $('liveLane').style.display = 'none';
@@ -879,7 +1059,9 @@ function beginNewShot() {
   sbState.phase = 'tracking';
   sbState.frameNo = 0;
   $('sbHold').classList.remove('on');
-  if (liveAn) {
+  if (liveWorkerOk) {
+    resetLiveWorker();
+  } else if (liveAn) {
     liveAn.reset();
     liveAn.H = liveHomography(liveW, liveH);
     liveAn.arm();
@@ -889,11 +1071,71 @@ function beginNewShot() {
 /** 等待下一球 */
 function waitForNextShot() {
   sbState.phase = 'waiting';
-  if (liveAn) {
+  if (liveWorkerOk) {
+    resetLiveWorker();
+  } else if (liveAn) {
     liveAn.reset();
     liveAn.H = liveHomography(liveW, liveH);
     liveAn.arm();
   }
+}
+
+/**
+ * 轉播式五欄數據條（Target / Laydown / Arrows / Break / Speed）
+ *
+ * Target    = 目標板位（預設 10 板 pocket，或使用者設定）
+ * Laydown   = 出手點板位（球離開 foul line 時的板位）
+ * Arrows    = 箭頭列（目標箭頭）通過時的板位
+ * Break     = 折返點板位
+ * Speed     = 球速（mph）
+ *
+ * 副資訊那一行用符號標示這個數值的性質：
+ *   ▾ = 目標（可選）
+ *   ◇ = 板位（球道板號）
+ *   ⚑ = 折返點
+ */
+function updateStatStrip(out) {
+  const st = (id, val, sub, unit, has) => {
+    const v = $('st' + id);
+    const s = $('st' + id + 'Sub');
+    const col = v && v.parentElement;
+    if (v) v.innerHTML = (val == null ? '—' : (typeof val === 'number' ? (Math.round(val * 10) / 10) : val)) +
+      (unit ? '<small>' + unit + '</small>' : '');
+    if (s) s.textContent = sub == null ? '—' : sub;
+    if (col) {
+      col.classList.toggle('has', !!has);
+      col.classList.toggle('ready', !!has);
+    }
+  };
+
+  const path = out.path || [];
+  const bp = out.breakpoint || null;
+  const ab = out.arrowBoard != null ? out.arrowBoard : out.board;
+
+  /* 出手點板位：軌跡第一點換算 */
+  let laydown = null;
+  if (path.length) {
+    const p0 = path[0];
+    laydown = 40 - (p0.x / cal.laneWidthIn) * 39;
+  }
+
+  st('Target', cal.targetBoard ?? 10, '▾ 目標', '', cal.targetBoard != null);
+  st('Laydown', laydown, laydown != null ? '◇ ' + Math.round(laydown) : '◇ —', '', laydown != null);
+  st('Arrows', ab, ab != null ? '◇ ' + (Math.round(ab * 10) / 10) : '◇ —', '', ab != null);
+  st('Break', bp && bp.board != null ? bp.board : null,
+    bp && bp.board != null ? '⚑ ' + (Math.round(bp.board * 10) / 10) : '⚑ —', '',
+    !!(bp && bp.board != null));
+  st('Speed', out.speedMph, 'mph', out.speedMph != null);
+}
+
+/** 顯示／隱藏校準提示橫幅 */
+function updateCalBanner() {
+  const b = $('calBanner');
+  if (!b) return;
+  const need = !cal.calibrated;
+  b.style.display = need ? 'flex' : 'none';
+  const t = $('calBannerTxt');
+  if (t) t.textContent = need ? '請先設定球道' : '';
 }
 
 /** 把即時數值寫到 HUD */
@@ -923,6 +1165,9 @@ function updateLiveHUD(out) {
   /* ---- 計分板式 HUD（轉播畫面風格） ---- */
   updateScoreboard(out);
 
+  /* ---- 轉播式五欄數據條 ---- */
+  updateStatStrip(out);
+
   /* 即時軌跡曲線 */
   if (liveLaneCtx && path.length) {
     L.drawLiveLane(liveLaneCtx, path, {
@@ -937,7 +1182,9 @@ function liveTick() {
   liveRaf = requestAnimationFrame(liveTick);
 
   const v = $('video');
-  if (!v || v.readyState < 2 || !liveAn || liveBusy) return;
+  if (!v || v.readyState < 2 || liveBusy) return;
+  /* Worker 模式下分析器在背景執行緒；主執行緒 fallback 用 liveAn */
+  if (!liveWorkerOk && !liveAn) return;
 
   liveBusy = true;
   try {
@@ -946,57 +1193,89 @@ function liveTick() {
     const gray = E.toGray(id);
     const t = v.currentTime;
 
+    if (liveWorkerOk) {
+      /* 送到背景執行緒；回來時再處理狀態機。
+         灰階陣列用 transferable 零成本轉移，主執行緒不阻塞。 */
+      pushFrameToWorker(gray, t).then((m) => {
+        liveBusy = false;
+        handleLiveOutput(m && m.out);
+      }).catch((e) => {
+        liveBusy = false;
+        console.error('live worker frame error', e);
+      });
+      return;
+    }
+
     const out = liveAn.push(gray, t, E);
-
-    if (out.phase === 'arming') {
-      $('liveHint').textContent =
-        `正在建立背景… ${Math.round((out.progress || 0) * 100)}%（這時球不要在畫面裡）`;
-      /* 背景建立中就畫空軌跡（讓畫面乾淨） */
-      if (liveLaneCtx) L.drawLiveLane(liveLaneCtx, [], {});
-      return;
-    }
-
-    /* ---- 自動逐球偵測狀態機 ---- */
-    if (sbState.phase === 'waiting' || sbState.phase === 'idle') {
-      if (out.det) {
-        /* 偵測到球出現 → 自動開始這一球 */
-        sbState.phase = 'tracking';
-        sbState.frameNo = 0;
-        sbState.shotIndex++;
-        $('sbHold').classList.remove('on');
-        $('liveHint').textContent = `⚡ 偵測到第 ${sbState.shotIndex} 球出手 — 自動量測中`;
-      } else {
-        $('liveHint').textContent = sbState.lastResult
-          ? `等待下一球…（第 ${sbState.shotIndex} 球結果已保留）`
-          : '等待球進入畫面…';
-        /* 凍結狀態：保持顯示上一球的結果 */
-        if (sbState.lastResult) updateScoreboard(sbState.lastResult);
-        return;
-      }
-    }
-
-    if (sbState.phase === 'tracking') {
-      sbState.frameNo++;
-      $('liveHint').textContent = `⚡ 第 ${sbState.shotIndex} 球量測中 — 球速、轉速、板位即時更新`;
-      $('btnRecalBG').style.display = 'inline-block';
-      updateLiveHUD(out);
-
-      /* 球離開畫面超過幾幀 → 本球結束 */
-      if (out.lost >= 6) {
-        const m = liveFinalize();
-        if (m && m.ok) {
-          sbState.lastResult = m;
-          sbState.lastPath = (m.path || []).slice();
-          saveLiveResult(m);
-        }
-        showFrozenShot();
-      }
-      return;
-    }
+    liveBusy = false;
+    handleLiveOutput(out);
   } catch (e) {
+    liveBusy = false;
     console.error('live tick error', e);
   }
-  liveBusy = false;
+}
+
+/** 處理單幀分析結果：自動逐球狀態機 + HUD 更新 */
+function handleLiveOutput(out) {
+  if (!out) return;
+
+  if (out.phase === 'arming') {
+    $('liveHint').textContent =
+      `正在建立背景… ${Math.round((out.progress || 0) * 100)}%（這時球不要在畫面裡）`;
+    if (liveLaneCtx) L.drawLiveLane(liveLaneCtx, [], {});
+    return;
+  }
+
+  /* ---- 自動逐球偵測狀態機 ---- */
+  if (sbState.phase === 'waiting' || sbState.phase === 'idle') {
+    if (out.det) {
+      /* 偵測到球出現 → 自動開始這一球 */
+      sbState.phase = 'tracking';
+      sbState.frameNo = 0;
+      sbState.shotIndex++;
+      $('sbHold').classList.remove('on');
+      $('liveHint').textContent = `⚡ 偵測到第 ${sbState.shotIndex} 球出手 — 自動量測中`;
+    } else {
+      $('liveHint').textContent = sbState.lastResult
+        ? `等待下一球…（第 ${sbState.shotIndex} 球結果已保留）`
+        : '等待球進入畫面…';
+      /* 凍結狀態：保持顯示上一球的結果 */
+      if (sbState.lastResult) updateScoreboard(sbState.lastResult);
+      return;
+    }
+  }
+
+  if (sbState.phase === 'tracking') {
+    sbState.frameNo++;
+    $('liveHint').textContent = `⚡ 第 ${sbState.shotIndex} 球量測中 — 球速、轉速、板位即時更新`;
+    $('btnRecalBG').style.display = 'inline-block';
+    updateLiveHUD(out);
+
+    /* 球離開畫面超過幾幀 → 本球結束 */
+    if (out.lost >= 6) {
+      finishLiveShot();
+    }
+  }
+}
+
+/** 本球結束 → 收結果、存檔、凍結畫面 */
+function finishLiveShot() {
+  const done = (m) => {
+    if (m && m.ok) {
+      sbState.lastResult = m;
+      sbState.lastPath = (m.path || []).slice();
+      saveLiveResult(m);
+    }
+    showFrozenShot();
+  };
+  if (liveWorkerOk) {
+    finalizeInWorker().then(done).catch((e) => {
+      console.error('live worker finalize error', e);
+      showFrozenShot();
+    });
+  } else {
+    done(liveFinalize());
+  }
 }
 
 /** 用即時分析的結果產生最終紀錄 */
@@ -1014,8 +1293,13 @@ $('btnLiveToggle').addEventListener('click', () => {
   else { startLive(); $('btnLiveToggle').innerHTML = '⏹ 關閉即時量測'; }
 });
 $('btnRecalBG').addEventListener('click', () => {
-  if (!liveAn) return;
-  liveAn.arm();
+  if (liveWorkerOk) {
+    resetLiveWorker();
+  } else if (liveAn) {
+    liveAn.arm();
+  } else {
+    return;
+  }
   $('liveHint').textContent = '重新建立背景中…（球請先離開畫面）';
 });
 
@@ -1036,8 +1320,9 @@ window.__btLive = {
   get analyzer() { return liveAn; },
   get on() { return liveOn; },
   get sb() { return sbState; },
-  reset() { if (liveAn) liveAn.reset(); },
-  arm() { if (liveAn) liveAn.arm(); },
+  get worker() { return { ok: liveWorkerOk, ready: liveWorkerReady }; },
+  reset() { if (liveWorkerOk) resetLiveWorker(); else if (liveAn) liveAn.reset(); },
+  arm() { if (liveWorkerOk) resetLiveWorker(); else if (liveAn) liveAn.arm(); },
 };
 
 /* ============================================================
@@ -1470,11 +1755,8 @@ $('calCanvas').addEventListener('click', ev => {
 });
 $('calResetPts').addEventListener('click', () => { calPts = []; $('calStatus').textContent = '已選 0 / 4 點'; $('calApply').disabled = true; drawCalCanvas(); });
 $('calClose').addEventListener('click', () => $('calModal').classList.remove('on'));
-$('btnCalOpen').addEventListener('click', async () => {
-  /* 優先順序：
-     1. 最近一次分析的影片第一幀（與要分析的影片視角一致 → 最準）
-     2. 目前相機畫面
-     3. 沒有 → 使用空白畫面 */
+/** 準備校準用的參考圖：優先用最近一次分析影片的第一幀（視角一致 → 最準） */
+function prepareCalImage() {
   const cv = $('calCanvas');
   if (calLastFrame) {
     const tmp = document.createElement('canvas');
@@ -1490,6 +1772,14 @@ $('btnCalOpen').addEventListener('click', async () => {
     tc.drawImage(v, 0, 0, cv.width, cv.height);
     calImage = tc.getImageData(0, 0, cv.width, cv.height);
   }
+}
+$('btnCalOpen').addEventListener('click', () => {
+  prepareCalImage();
+  openCalibration();
+});
+/* 量測畫面裡的「設定球道」按鈕（未校準時的橫幅） */
+$('btnCalInline').addEventListener('click', () => {
+  prepareCalImage();
   openCalibration();
 });
 $('calApply').addEventListener('click', () => {
@@ -1524,6 +1814,7 @@ $('calApply').addEventListener('click', () => {
     localStorage.setItem('bt_cal_at', new Date().toLocaleString('zh-TW'));
     $('calModal').classList.remove('on');
     renderCalState();
+    updateCalBanner();
     /* 有上一段影片就直接重新分析，讓使用者馬上看到校準後的結果 */
     if (lastVideoBlob) {
       toast('校準完成，正在重新分析…', 'good');
@@ -1545,6 +1836,7 @@ function renderCalState() {
     box.innerHTML = `<p class="hint">尚未校準，目前使用標準規格假設（影像邊緣 = 球道邊緣）。<br>
       <span style="font-size:12px;opacity:.8">不校準也能用，但板位會有誤差。</span></p>`;
   }
+  updateCalBanner();
 }
 
 /* ============================================================
@@ -1557,15 +1849,18 @@ function loadCal() {
   } catch {}
   $('calLaneWidth').value = cal.laneWidthIn;
   $('calArrowDist').value = cal.arrowDistanceIn;
+  $('calTargetBoard').value = cal.targetBoard ?? 10;
   renderCalState();
 }
 function saveCal() {
   cal.laneWidthIn = parseFloat($('calLaneWidth').value) || 41.5;
   cal.arrowDistanceIn = parseFloat($('calArrowDist').value) || 180;
+  const tb = parseInt($('calTargetBoard').value, 10);
+  cal.targetBoard = (Number.isFinite(tb) && tb >= 1 && tb <= 39) ? tb : 10;
   localStorage.setItem('bt_cal', JSON.stringify(cal));
   toast('校準設定已儲存', 'good');
 }
-['calLaneWidth', 'calArrowDist'].forEach(id => $(id).addEventListener('change', saveCal));
+['calLaneWidth', 'calArrowDist', 'calTargetBoard'].forEach(id => $(id).addEventListener('change', saveCal));
 $('btnCalReset').addEventListener('click', () => {
   $('calLaneWidth').value = 41.5; $('calArrowDist').value = 180;
   cal.calibrated = false; cal.homography = null; cal.calibSrc = null; cal.calibDst = null;
