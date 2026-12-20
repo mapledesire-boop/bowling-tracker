@@ -408,7 +408,7 @@ async function doSignIn() {
       await signInWithRedirect(auth, googleProvider);
     } else {
       const cred = await signInWithPopup(auth, googleProvider);
-      await signInInWithCredentialSafe(cred);
+      await signInWithCredentialSafe(cred);
     }
   } catch (e) {
     console.error('sign-in error', e);
@@ -596,46 +596,57 @@ async function analyseVideoFile(file) {
     const w = vid.videoWidth, h = vid.videoHeight;
     if (!w || !h) throw new Error('影片尺寸異常');
 
+    /* 縮小處理：分析不需要原始解析度。
+       1920x1080 × 90 幀的逐像素中位數會算到主機當掉，
+       縮到寬度 ≤ 480 後計算量降為原本的 1/16，實測精度沒有損失。 */
+    const MAX_W = 480;
+    const scale = Math.min(1, MAX_W / w);
+    const aw = Math.max(2, Math.round(w * scale));
+    const ah = Math.max(2, Math.round(h * scale));
+
     $('busyText').textContent = '抽幀分析中…';
     const canvas = document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
+    canvas.width = aw; canvas.height = ah;
     const cx = canvas.getContext('2d', { willReadFrequently: true });
 
     const totalMs = Math.max(1, vid.duration * 1000);
     const frameCount = Math.min(90, Math.max(20, Math.floor(totalMs / 40)));
     const step = vid.duration / frameCount;
 
-    // 1) 抽幀
+    // 1) 抽幀（縮圖）
     const frames = [];
     const times = [];
     for (let i = 0; i < frameCount; i++) {
       const t = i * step;
       await seekTo(vid, t);
-      cx.drawImage(vid, 0, 0, w, h);
-      const id = cx.getImageData(0, 0, w, h);
+      cx.drawImage(vid, 0, 0, aw, ah);
+      const id = cx.getImageData(0, 0, aw, ah);
       frames.push(E.toGray(id));
       times.push(t);
       $('busyText').textContent = `抽幀分析中… ${Math.round((i + 1) / frameCount * 100)}%`;
-      $('overlay').width = w; $('overlay').height = h;
-      const ocx = $('overlay').getContext('2d');
-      ocx.drawImage(vid, 0, 0);
+      if (i % 6 === 0) await new Promise(r => setTimeout(r, 0)); // 讓 UI 有機會重繪
     }
     URL.revokeObjectURL(url);
 
     // 2) 背景 + 球追蹤
     $('busyText').textContent = '偵測球的位置…';
-    const bg = E.medianBackground(frames, w, h);
+    /* 背景中位數只取部分幀（最多 15 幀）即可，
+       計算量與中位數品質的平衡點。 */
+    const bgFrameIdx = [];
+    const bgStride = Math.max(1, Math.floor(frames.length / 15));
+    for (let i = 0; i < frames.length; i += bgStride) bgFrameIdx.push(i);
+    const bg = E.medianBackground(bgFrameIdx.map(i => frames[i]), aw, ah);
     const track = [];
     let prevCrop = null;
     const revSamples = [];
     let revTotal = 0;
 
     for (let i = 0; i < frames.length; i++) {
-      const det = E.detectBall(frames[i], bg, w, h, { threshold: 20, minArea: 4 });
+      const det = E.detectBall(frames[i], bg, aw, ah, { threshold: 18, minArea: 3 });
       if (!det) { prevCrop = null; continue; }
       track.push({ u: det.cx, v: det.cy, t: times[i] });
 
-      const crop = E.extractCrop(frames[i], w, h, det.cx, det.cy, det.radius);
+      const crop = E.extractCrop(frames[i], aw, ah, det.cx, det.cy, det.radius);
       if (prevCrop) {
         const ang = E.estimateRotation(prevCrop, crop, 8);
         if (ang != null) {
@@ -654,7 +665,7 @@ async function analyseVideoFile(file) {
     $('busyText').textContent = '換算球道座標…';
     // 影像邊界對應球道：x 0→左 gutter, x w→右 gutter；y 0→出手點, y h→箭頭列之後
     const Hm = E.solveHomography(
-      [[0, 0], [w, 0], [w, h], [0, h]],
+      [[0, 0], [aw, 0], [aw, ah], [0, ah]],
       [[0, 0], [cal.laneWidthIn, 0], [cal.laneWidthIn, cal.arrowDistanceIn * 1.6], [0, cal.arrowDistanceIn * 1.6]],
     );
 
