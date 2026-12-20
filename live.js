@@ -298,6 +298,23 @@ export class LiveAnalyzer {
     /* 入射角：用最近軌跡的切線與球道夾角 */
     const ang = this._entryAngle();
     if (ang != null) out.entryAngleDeg = ang;
+
+    /* 折返點與箭頭列板位（供計分板式 HUD 顯示） */
+    if (this.H) {
+      try {
+        const m = engine.computeMetrics(this.track, this.H, {
+          laneWidthIn: this.laneWidthIn,
+          arrowDistanceIn: this.arrowDistanceIn,
+          revSamples: this.revSamples.length >= 3 ? this.revSamples : [],
+        });
+        out.breakpoint = m.breakpoint || null;
+        out.bpBoard = m.breakpoint ? m.breakpoint.board : null;
+        out.arrowBoard = m.board != null ? m.board : null;
+        out.arrowXIn = m.arrowXIn != null ? m.arrowXIn : null;
+      } catch (e) {
+        /* 軌跡還不夠長時會算不出來，忽略即可 */
+      }
+    }
     return out;
   }
 
@@ -417,6 +434,169 @@ function medianOf(arr) {
   if (!arr.length) return 0;
   const s = [...arr].sort((a, b) => a - b);
   return s[s.length >> 1];
+}
+
+/* ============================================================
+ * 計分板式球道圖（仿轉播畫面）
+ * ============================================================ */
+
+/**
+ * 畫「上半部俯視球道 + 下半部坑洞」的計分板球道圖。
+ *
+ * 上半部：從 foul line 看出去的俯視，含 7-10 板位置標記（圓圈）、球軌跡曲線
+ * 下半部：球道pit區（可有可無，從 opt 傳入）
+ *
+ * @param ctx  canvas 2d context
+ * @param path [{x,y}] 球道座標（英吋，y = 距 foul line）
+ * @param opt {
+ *   w,h, laneWidthIn, arrowDistanceIn,
+ *   breakpoint   {x, y} 折返點（英吋）
+ *   arrowX       箭頭列的 x（英吋）
+ *   frame        影格編號
+ *   frozen       是否為「上一球結果凍結」狀態
+ * }
+ */
+export function drawScoreboardLane(ctx, path, opt = {}) {
+  const w = opt.w || ctx.canvas.width;
+  const h = opt.h || ctx.canvas.height;
+  const laneW = opt.laneWidthIn || 41.5;
+  const arrowIn = opt.arrowDistanceIn || 180;
+  const LANE_VIEW = 300;  // 上半部顯示的球道長度（英吋）
+  const topH = h * 0.56; // 上半部高度
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, w, h);
+
+  /* ---------- 上半部：俯視球道 ---------- */
+  const padX = 8;
+  const lanePxPerIn = (w - padX * 2) / laneW;
+  const toX = (xIn) => padX + xIn * lanePxPerIn;
+  const toY = (yIn) => topH - (yIn / LANE_VIEW) * topH;
+
+  /* 球道底色與左右邊界 */
+  ctx.fillStyle = '#e9edf2';
+  ctx.fillRect(padX, 0, w - padX * 2, topH);
+  /* 木紋 */
+  ctx.strokeStyle = 'rgba(120,140,165,.24)';
+  ctx.lineWidth = 1;
+  for (let x = padX; x < w - padX; x += 4) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, topH); ctx.stroke();
+  }
+  /* 左右邊界 */
+  ctx.strokeStyle = 'rgba(30,45,70,.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(padX, 0); ctx.lineTo(padX, topH); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(w - padX, 0); ctx.lineTo(w - padX, topH); ctx.stroke();
+
+  /* 尾部（pins）區 */
+  const pinTop = toY(0);
+  ctx.fillStyle = '#8fa3bd';
+  ctx.fillRect(padX, 0, w - padX * 2, pinTop);
+  ctx.fillStyle = '#0b1220';
+  /* pin 圖案（簡化） */
+  const pinRows = [[0, 0], [1, 0], [2, 1], [3, 2], [4, 3]];
+  for (const [r, c] of pinRows) {
+    const px = (w / 2) + (c - 1.5) * 9;
+    const py = 16 + r * 8;
+    ctx.beginPath(); ctx.arc(px, py, 3.4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  /* 板位標記（7-10 的三角形，從遠到近為 10,9,8,7） */
+  const boardY = 60;
+  const marks = [
+    { board: 10, dx: -0.62 }, { board: 9, dx: -0.21 },
+    { board: 8, dx: 0.21 }, { board: 7, dx: 0.62 },
+  ];
+  ctx.font = 'bold 11px system-ui';
+  ctx.textAlign = 'center';
+  for (const m of marks) {
+    const bx = toX(laneW / 2 + m.dx * laneW * 0.30);
+    const by = toY(boardY);
+    ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill();
+    ctx.strokeStyle = '#4b5f7d'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = '#243044'; ctx.fillText(String(m.board), bx, by + 4);
+  }
+
+  /* 理想線路（從 foul line 中間略偏右到 10 板）——用淺紅色虛線 */
+  ctx.strokeStyle = 'rgba(220,60,80,.85)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(toX(laneW * 0.44), toY(0));
+  ctx.lineTo(toX(laneW * 0.68), toY(boardY + 20));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  /* 箭頭列 */
+  const ay = toY(arrowIn);
+  if (ay > 0 && ay < topH) {
+    ctx.strokeStyle = 'rgba(60,80,110,.45)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(padX, ay); ctx.lineTo(w - padX, ay); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  /* 球軌跡曲線 */
+  if (path && path.length > 1) {
+    ctx.strokeStyle = '#1d9bf0';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(toX(path[0].x), toY(path[0].y));
+    for (let i = 1; i < path.length; i++) ctx.lineTo(toX(path[i].x), toY(path[i].y));
+    ctx.stroke();
+  }
+
+  /* 折返點標記（黑底白字的小標籤） */
+  if (opt.breakpoint && opt.breakpoint.x != null) {
+    drawSBTag(ctx, toX(opt.breakpoint.x), toY(opt.breakpoint.y ?? boardY), String(opt.breakpointBoard ?? ''), '#111');
+  }
+  /* 箭頭列標記（藍色三角） */
+  if (opt.arrowX != null) {
+    drawSBTag(ctx, toX(opt.arrowX), ay, String(opt.arrowBoard ?? ''), '#0b6fc4');
+  }
+
+  /* ---------- 下半部：pit 區 ---------- */
+  ctx.fillStyle = '#5b6b85';
+  ctx.fillRect(0, topH, w, h - topH);
+  ctx.fillStyle = '#3d4a60';
+  const pitW = (w - padX * 2) * 0.52;
+  const pitX = (w - pitW) / 2;
+  ctx.fillRect(pitX, topH + 6, pitW, (h - topH) - 12);
+  /* pit 裡的球（左右各一排） */
+  ctx.fillStyle = '#e8edf4';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.arc(pitX + 22 + i * 10, topH + 22, 6, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+/** 計分板上的小標籤（黑底白字圓角） */
+function drawSBTag(ctx, x, y, text, bg) {
+  if (!text) return;
+  ctx.font = 'bold 12px system-ui';
+  const tw = ctx.measureText(text).width + 14;
+  const th = 18;
+  let tx = x - tw / 2;
+  const ty = y - th / 2;
+  if (tx < 2) tx = 2;
+  if (tx + tw > ctx.canvas.width - 2) tx = ctx.canvas.width - tw - 2;
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  const r = 9;
+  ctx.moveTo(tx + r, ty);
+  ctx.arcTo(tx + tw, ty, tx + tw, ty + th, r);
+  ctx.arcTo(tx + tw, ty + th, tx, ty + th, r);
+  ctx.arcTo(tx, ty + th, tx, ty, r);
+  ctx.arcTo(tx, ty, tx + tw, ty, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, tx + tw / 2, ty + 13);
 }
 
 /* 影像座標 → 板位 */

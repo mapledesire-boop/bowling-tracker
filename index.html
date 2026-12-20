@@ -118,6 +118,42 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
 .live-badge{position:absolute;right:10px;top:10px;background:rgba(8,14,28,.72);backdrop-filter:blur(8px);
   border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700;color:#9db2d4;pointer-events:none}
 
+/* ---------- 計分板式即時 HUD（類似轉播畫面） ---------- */
+.sb{position:absolute;inset:0;pointer-events:none;z-index:5;
+  display:flex;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC",sans-serif}
+.sb-left{flex:0 0 56%;display:flex;flex-direction:column;background:rgba(8,14,28,.55);
+  border-right:2px solid rgba(120,160,220,.25)}
+.sb-lane{flex:1;position:relative;overflow:hidden}
+.sb-lane canvas{position:absolute;inset:0;width:100%;height:100%}
+.sb-right{flex:1;display:flex;flex-direction:column;background:rgba(4,8,16,.86)}
+.sb-top{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 4px;
+  background:rgba(220,30,40,.85);font-weight:900;letter-spacing:.06em;font-size:12px;color:#fff}
+.sb-live{padding:9px 6px;text-align:center;font-weight:900;font-size:13px;color:#fff;
+  background:linear-gradient(180deg,#1b2740,#0d1524);letter-spacing:.08em}
+.sb-big{padding:14px 6px;text-align:center;background:#05080f}
+.sb-big .num{font-size:38px;font-weight:900;color:#fff;line-height:1;font-variant-numeric:tabular-nums}
+.sb-big .unit{font-size:13px;font-weight:800;color:#9db2d4;margin-left:3px}
+.sb-label{padding:9px 6px;text-align:center;font-weight:800;font-size:12px;color:#cbd8ee;
+  background:linear-gradient(180deg,#26344e,#182238);letter-spacing:.04em;line-height:1.25}
+.sb-val{padding:13px 6px;text-align:center;font-size:30px;font-weight:900;color:#fff;
+  background:#05080f;font-variant-numeric:tabular-nums}
+.sb-val.small{font-size:24px}
+.sb-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#38bdf8;margin-right:7px;
+  vertical-align:middle;box-shadow:0 0 8px #38bdf8}
+.sb-tri{display:inline-block;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;
+  border-bottom:12px solid #38bdf8;margin-right:8px;vertical-align:middle}
+.sb-ideal{margin-top:auto;padding:11px 6px;text-align:center;font-weight:900;font-size:13px;
+  letter-spacing:.06em;color:#fff;background:linear-gradient(90deg,#0ea5e9,#0284c7)}
+.sb-frame{position:absolute;left:0;top:0;right:0;background:rgba(10,18,34,.92);
+  padding:5px 8px;font-weight:900;font-size:11px;color:#cbd8ee;letter-spacing:.1em}
+
+/* 每球結束後保留畫面（等待下一球） */
+.sb-frozen .sb-right,.sb-frozen .sb-left{filter:none}
+.sb-hold{position:absolute;left:0;right:0;bottom:0;background:rgba(4,8,16,.9);
+  padding:7px 10px;text-align:center;font-size:11.5px;font-weight:700;color:#fbbf24;
+  letter-spacing:.03em;display:none}
+.sb-hold.on{display:block}
+
 /* ---------- 列表 ---------- */
 .shot-item{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px}
 .shot-item .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:7px}
@@ -203,6 +239,25 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
       <div class="live-badge" id="liveBadge" style="display:none">⚡ 即時量測中</div>
       <canvas class="live-lane" id="liveLane" width="132" height="220" style="display:none"></canvas>
       <div class="rec-dot" id="recDot"><i></i><span id="recTime">0.0s</span></div>
+
+      <!-- 計分板式即時 HUD（像轉播畫面） -->
+      <div class="sb" id="scoreboard" style="display:none">
+        <div class="sb-left">
+          <div class="sb-frame" id="sbFrame">FRAME —</div>
+          <div class="sb-lane"><canvas id="sbLane" width="220" height="440"></canvas></div>
+        </div>
+        <div class="sb-right">
+          <div class="sb-top">🎳 即時量測</div>
+          <div class="sb-live">LIVE</div>
+          <div class="sb-big"><span class="num" id="sbSpeed">—</span><span class="unit">MPH</span></div>
+          <div class="sb-label">BREAKPOINT<br>BOARD</div>
+          <div class="sb-val"><span class="sb-dot"></span><span id="sbBreak">—</span></div>
+          <div class="sb-label">POSITION AT<br>ARROWS</div>
+          <div class="sb-val small"><span class="sb-tri"></span><span id="sbArrow">—</span></div>
+          <div class="sb-ideal">理想線路</div>
+        </div>
+        <div class="sb-hold" id="sbHold">● 上一球已記錄 — 準備下一球</div>
+      </div>
     </div>
 
     <div id="captureIdle">
@@ -217,10 +272,11 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
 
     <div id="captureLive" style="display:none">
       <div class="row" style="margin-bottom:9px">
-        <button class="btn primary" id="btnRec">● 開始投球</button>
+        <button class="btn primary" id="btnRec">▶ 自動逐球</button>
+        <button class="btn ghost" id="btnReplay" style="display:none">↺ 上一球</button>
         <button class="btn danger" id="btnStop">■ 結束</button>
       </div>
-      <p class="hint" id="hintRec">點「開始投球」後，等球出手，碰到瓶後按「結束」。</p>
+      <p class="hint" id="hintRec">按「自動逐球」後，程式會自動偵測每次出手、量測完就記錄，畫面停在上一球結果等你回來。</p>
       <div class="row" style="margin-top:4px">
         <button class="btn ghost sm" id="btnLiveToggle">⚡ 開啟即時量測</button>
         <button class="btn ghost sm" id="btnRecalBG" style="display:none">重新建立背景</button>
@@ -381,7 +437,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 /* cache-buster：確保瀏覽器不會拿到舊的 engine.js。
    Service Worker 舊版是 cache-first，會把舊程式留著；
    加上版本參數後，即使 SW 還在，新舊程式也不會混用。 */
-import * as E from './engine.js?v=4';
+import * as E from './engine.js?v=5';
 
 /* ============================================================
  * Firebase
@@ -566,6 +622,29 @@ async function deleteShot(s) {
   }
 }
 
+/**
+ * 保存一球的結果（即時量測自動觸發）。
+ * 影片本體不上傳伺服器，只有數字進 Firebase。
+ */
+async function saveLiveResult(m) {
+  try {
+    const s = {
+      id: 'live_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      date: Date.now(),
+      speedMph: m.speedMph, speedKph: m.speedKph,
+      revRate: m.revRate, revTotal: m.revTotal,
+      board: m.board, entryAngleDeg: m.entryAngleDeg,
+      breakpoint: m.breakpoint || null,
+      path: m.path || [],
+      source: 'live',
+    };
+    await saveShot(s);
+    toast(`第 ${sbState.shotIndex} 球已記錄：${m.speedMph} mph${m.revRate != null ? ' / ' + m.revRate + ' rpm' : ''}`, 'good');
+  } catch (e) {
+    console.error('saveLiveResult', e);
+  }
+}
+
 /* ============================================================
  * 錄影
  * ========================================================== */
@@ -634,7 +713,13 @@ function startRecording() {
   recStartAt = performance.now();
   $('recDot').classList.add('on');
   $('btnRec').disabled = true;
-  $('hintRec').textContent = '錄影中…投完球後按「結束」。';
+  $('hintRec').textContent = '錄影中 — 程式會自動偵測每次出手並記錄。';
+
+  /* 自動開啟即時量測：使用者不需再按一次 */
+  if (!liveOn) {
+    startLive();
+    $('btnLiveToggle').innerHTML = '⏹ 關閉即時量測';
+  }
   recTimer = setInterval(() => {
     $('recTime').textContent = ((performance.now() - recStartAt) / 1000).toFixed(1) + 's';
   }, 100);
@@ -645,14 +730,14 @@ function stopRecording() {
   clearInterval(recTimer);
   $('recDot').classList.remove('on');
   $('btnRec').disabled = false;
-  $('hintRec').textContent = '點「開始投球」後，等球出手，碰到瓶後按「結束」。';
+  $('hintRec').textContent = '已停止。按「自動逐球」重新開始。';
   try { mediaRecorder.stop(); } catch (e) { console.error(e); }
 }
 
 /* ============================================================
  * 即時量測：邊拍邊算
  * ========================================================== */
-import * as L from './live.js?v=2';
+import * as L from './live.js?v=3';
 
 /** 建立（或重建）即時分析器的單應性矩陣 */
 function liveHomography(aw, ah) {
@@ -696,11 +781,17 @@ function startLive() {
 
   $('liveHud').style.display = 'flex';
   $('liveBadge').style.display = 'block';
-  $('liveLane').style.display = 'block';
+  $('liveLane').style.display = 'none';
+  $('scoreboard').style.display = 'flex';
   $('liveHint').textContent = '正在建立背景（需要球不在畫面內約 1 秒）…';
   $('btnRecalBG').style.display = 'none';
 
   liveLaneCtx = $('liveLane').getContext('2d');
+
+  /* 自動逐球模式：開始後進入「等待球」狀態 */
+  sbState.phase = 'waiting';
+  sbState.frameNo = 0;
+  $('sbHold').classList.remove('on');
 
   if (liveRaf) cancelAnimationFrame(liveRaf);
   liveRaf = requestAnimationFrame(liveTick);
@@ -712,9 +803,97 @@ function stopLive() {
   $('liveHud').style.display = 'none';
   $('liveBadge').style.display = 'none';
   $('liveLane').style.display = 'none';
+  $('scoreboard').style.display = 'none';
   $('btnRecalBG').style.display = 'none';
   $('liveHint').textContent = '';
   liveAn = null;
+}
+
+/* ============================================================
+ * 計分板式 HUD + 自動逐球偵測
+ *
+ * 使用者需求：「按了開始以後會自動偵測出手，直到你回來按下一球，
+ * 他都會停留在上一球的錄影並顯示類似轉播畫面的資訊」
+ *
+ * 所以流程是：
+ *   按「開始投球」→ 進入「等待球」狀態
+ *   偵測到球出現 → 自動開始追蹤（不需再按任何鍵）
+ *   球離開畫面／碰到瓶子 → 本球結束，自動結算並保存結果
+ *   畫面「凍結」在上一球結果（球速／折返點／箭頭位置／曲線）
+ *   等待下一球出現 → 自動開始下一球
+ *   使用者想看上一球的完整錄影 → 按「上一球」按鈕重播
+ * ============================================================ */
+
+let sbState = {
+  phase: 'idle',        // idle → waiting → tracking → frozen
+  shotIndex: 0,
+  frameNo: 0,
+  lastResult: null,     // 上一球的完整結果
+  lastPath: [],
+  lastBlob: null,
+  holdOn: false,
+};
+
+/** 更新計分板畫面 */
+function updateScoreboard(out) {
+  const sb = $('scoreboard');
+  if (!sb) return;
+  const path = out.path || [];
+
+  /* 球速（大字） */
+  $('sbSpeed').textContent = out.speedMph != null ? out.speedMph.toFixed(1) : '—';
+
+  /* 折返點板位（圓點） */
+  const bp = out.breakpoint || (out.bpBoard != null ? { board: out.bpBoard } : null);
+  $('sbBreak').textContent = bp && bp.board != null ? Number(bp.board).toFixed(1) : '—';
+
+  /* 箭頭列位置（三角） */
+  const ab = out.arrowBoard != null ? out.arrowBoard : out.board;
+  $('sbArrow').textContent = ab != null ? Number(ab).toFixed(1) : '—';
+
+  /* 影格計數 */
+  $('sbFrame').textContent = 'FRAME ' + String(sbState.frameNo).padStart(2, '0');
+
+  /* 球道圖 */
+  const cv = $('sbLane');
+  const ctx = cv.getContext('2d');
+  L.drawScoreboardLane(ctx, path, {
+    w: cv.width, h: cv.height,
+    laneWidthIn: cal.laneWidthIn, arrowDistanceIn: cal.arrowDistanceIn,
+    breakpoint: out.breakpoint || null,
+    breakpointBoard: bp ? bp.board : null,
+    arrowX: out.arrowXIn != null ? out.arrowXIn : null,
+    arrowBoard: ab != null ? ab : null,
+  });
+}
+
+/** 顯示上一球（凍結） */
+function showFrozenShot() {
+  sbState.phase = 'frozen';
+  $('sbHold').classList.add('on');
+  $('sbHold').textContent = '● 第 ' + sbState.shotIndex + ' 球已記錄 — 準備下一球（按「上一球」重播）';
+}
+
+/** 開始追蹤新的一球 */
+function beginNewShot() {
+  sbState.phase = 'tracking';
+  sbState.frameNo = 0;
+  $('sbHold').classList.remove('on');
+  if (liveAn) {
+    liveAn.reset();
+    liveAn.H = liveHomography(liveW, liveH);
+    liveAn.arm();
+  }
+}
+
+/** 等待下一球 */
+function waitForNextShot() {
+  sbState.phase = 'waiting';
+  if (liveAn) {
+    liveAn.reset();
+    liveAn.H = liveHomography(liveW, liveH);
+    liveAn.arm();
+  }
 }
 
 /** 把即時數值寫到 HUD */
@@ -740,6 +919,9 @@ function updateLiveHUD(out) {
   } else {
     set('hudDist', null, 'in', '');
   }
+
+  /* ---- 計分板式 HUD（轉播畫面風格） ---- */
+  updateScoreboard(out);
 
   /* 即時軌跡曲線 */
   if (liveLaneCtx && path.length) {
@@ -771,12 +953,45 @@ function liveTick() {
         `正在建立背景… ${Math.round((out.progress || 0) * 100)}%（這時球不要在畫面裡）`;
       /* 背景建立中就畫空軌跡（讓畫面乾淨） */
       if (liveLaneCtx) L.drawLiveLane(liveLaneCtx, [], {});
-    } else {
-      $('liveHint').textContent = out.det
-        ? '即時量測中 ✅ 球速、轉速、板位都會即時更新'
-        : '等待球進入畫面…';
-      if (out.det) $('btnRecalBG').style.display = 'inline-block';
+      return;
+    }
+
+    /* ---- 自動逐球偵測狀態機 ---- */
+    if (sbState.phase === 'waiting' || sbState.phase === 'idle') {
+      if (out.det) {
+        /* 偵測到球出現 → 自動開始這一球 */
+        sbState.phase = 'tracking';
+        sbState.frameNo = 0;
+        sbState.shotIndex++;
+        $('sbHold').classList.remove('on');
+        $('liveHint').textContent = `⚡ 偵測到第 ${sbState.shotIndex} 球出手 — 自動量測中`;
+      } else {
+        $('liveHint').textContent = sbState.lastResult
+          ? `等待下一球…（第 ${sbState.shotIndex} 球結果已保留）`
+          : '等待球進入畫面…';
+        /* 凍結狀態：保持顯示上一球的結果 */
+        if (sbState.lastResult) updateScoreboard(sbState.lastResult);
+        return;
+      }
+    }
+
+    if (sbState.phase === 'tracking') {
+      sbState.frameNo++;
+      $('liveHint').textContent = `⚡ 第 ${sbState.shotIndex} 球量測中 — 球速、轉速、板位即時更新`;
+      $('btnRecalBG').style.display = 'inline-block';
       updateLiveHUD(out);
+
+      /* 球離開畫面超過幾幀 → 本球結束 */
+      if (out.lost >= 6) {
+        const m = liveFinalize();
+        if (m && m.ok) {
+          sbState.lastResult = m;
+          sbState.lastPath = (m.path || []).slice();
+          saveLiveResult(m);
+        }
+        showFrozenShot();
+      }
+      return;
     }
   } catch (e) {
     console.error('live tick error', e);
@@ -804,10 +1019,23 @@ $('btnRecalBG').addEventListener('click', () => {
   $('liveHint').textContent = '重新建立背景中…（球請先離開畫面）';
 });
 
-/* debug hook：供自動化測試檢視即時分析狀態 */
+/* 重播上一球：把上一球的結果重新畫回計分板 */
+$('btnReplay').addEventListener('click', () => {
+  if (!sbState.lastResult) { toast('還沒有上一球的紀錄', ''); return; }
+  updateScoreboard(sbState.lastResult);
+  $('sbHold').classList.add('on');
+  $('sbHold').textContent = `● 第 ${sbState.shotIndex} 球 — ` +
+    `${sbState.lastResult.speedMph || '—'} mph` +
+    (sbState.lastResult.revRate != null ? ` / ${sbState.lastResult.revRate} rpm` : '') +
+    ` / 折返點 ${sbState.lastResult.breakpoint?.board ?? '—'} 板`;
+  toast('已顯示上一球結果', '');
+});
+
+/* 球速、轉速等數字（上次結果） */
 window.__btLive = {
   get analyzer() { return liveAn; },
   get on() { return liveOn; },
+  get sb() { return sbState; },
   reset() { if (liveAn) liveAn.reset(); },
   arm() { if (liveAn) liveAn.arm(); },
 };

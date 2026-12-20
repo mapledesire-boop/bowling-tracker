@@ -45,7 +45,17 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          # 明確列出要發佈的檔案。
+          # 不要用 path: '.' —— 會把測試影格 frames/（數百張 PNG，約 8MB）
+          # 一起打包上傳，浪費頻寬而且拖慢部署。
+          path: |
+            ./index.html
+            ./engine.js
+            ./live.js
+            ./sw.js
+            ./manifest.json
+            ./icons
+            ./test-video.webm
 
       - name: Deploy to GitHub Pages
         id: deployment

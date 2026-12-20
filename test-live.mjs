@@ -10,7 +10,7 @@
  * 避免兩套測試資料不一致造成誤導。
  */
 import * as E from './engine.js';
-import { LiveAnalyzer, estimateRotationLive, drawLiveLane } from './live.js';
+import { LiveAnalyzer, estimateRotationLive, drawLiveLane, drawScoreboardLane } from './live.js';
 import { decodePNG } from './png-decode.mjs';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -241,6 +241,79 @@ console.log('\n=== 測試 6：estimateRotationLive 單元行為 ===');
   if (r2) ok(Math.abs(r2.angle - 12) <= 8, `with lastDelta=12 → ${r2.angle}°`);
   ok(estimateRotationLive(crop(0), { data: new Float32Array(100), size: 10 }, 8, null) === null,
     '尺寸不符時回傳 null');
+}
+
+console.log('\n=== 測試 7：球面遮罩解決「每幀都判成 0°」的根因 ===');
+{
+  /* 构造一個「正方形裁切 + 角落有靜止背景」的場景：
+     球面在中央、會跟著旋轉；四角是固定的背景。
+     沒有遮罩時，0° 因為像素完美對齊而誤差最小 → 量不到旋轉。
+     有遮罩時，只比較球面 → 能量到真實旋轉角。 */
+  const S = 40;
+  const crop = (ang, withCorner) => {
+    const a = new Float32Array(S * S);
+    for (let j = 0; j < S; j++) {
+      for (let i = 0; i < S; i++) {
+        const dx = i - 19.5, dy = j - 19.5;
+        const rx = Math.cos(ang) * dx + Math.sin(ang) * dy;
+        const ry = -Math.sin(ang) * dx + Math.cos(ang) * dy;
+        /* 指孔（會跟著轉） */
+        if (Math.hypot(rx - 6, ry - 5) < 4) a[j * S + i] = 220;
+        if (Math.hypot(rx + 7, ry - 3) < 3.5) a[j * S + i] = 40;
+        /* 角落的靜止背景 */
+        if (withCorner && Math.abs(dx) > 14 && Math.abs(dy) > 14) a[j * S + i] = 90;
+      }
+    }
+    return { data: a, size: S };
+  };
+
+  const truth = 12 * Math.PI / 180;
+  const masked = estimateRotationLive(crop(0, true), crop(truth, true), 8, null);
+  ok(masked != null, '遮罩版有回傳結果');
+  if (masked) {
+    ok(masked.raw !== 0, `有角落背景時不會判成 0°（實得 ${masked.raw}°）`);
+    ok(Math.abs(masked.raw - 12) <= 8, `量到 ${masked.raw}°（真值 12°）`);
+  }
+
+  const mask = E.ballMask(S, 0.7);
+  ok(mask.length === S * S, 'ballMask 尺寸正確');
+  const centre = mask[20 * S + 20];
+  const corner = mask[0];
+  ok(centre === 1, '遮罩中心為 1（保留球面）');
+  ok(corner === 0, '遮罩角落為 0（排除靜止背景）');
+}
+
+console.log('\n=== 測試 8：計分板式球道圖 ===');
+{
+  const mkCtx = () => {
+    const calls = [];
+    return {
+      calls,
+      canvas: { width: 220, height: 440 },
+      clearRect() {}, fillRect() {}, strokeRect() {},
+      beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, arcTo() {},
+      closePath() {}, fill() {}, stroke() {}, setLineDash() {},
+      measureText: (t) => ({ width: t.length * 7 }),
+      fillText(t) { calls.push(['fillText', t]); },
+    };
+  };
+  const ctx = mkCtx();
+  const path = [];
+  for (let i = 0; i <= 40; i++) path.push({ x: 18 + i * 0.15, y: i * 7 });
+  drawScoreboardLane(ctx, path, {
+    w: 220, h: 440, laneWidthIn: 41.5, arrowDistanceIn: 180,
+    breakpoint: { x: 20, y: 60, board: 6.9 },
+    breakpointBoard: 6.9,
+    arrowX: 18.5, arrowBoard: 17.3,
+  });
+  const texts = ctx.calls.map(c => c[1]);
+  ok(texts.includes('6.9'), '折返點板位 6.9 有畫出');
+  ok(texts.includes('17.3'), '箭頭列位置 17.3 有畫出');
+  ok(['7', '8', '9', '10'].every(b => texts.includes(b)), '板位標記 7/8/9/10 都有畫出');
+
+  const ctx2 = mkCtx();
+  drawScoreboardLane(ctx2, [], { w: 220, h: 440 });
+  ok(true, '空軌跡不會拋錯');
 }
 
 console.log('\n' + '='.repeat(50));
