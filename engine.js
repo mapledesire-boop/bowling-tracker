@@ -489,7 +489,9 @@ export function computeMetrics(track, H, params = {}) {
   // 在目標箭頭列（arrowDistanceIn）處取 x，換算板號
   const atArrow = interpAtY(clean, arrowDistanceIn);
   if (atArrow) {
-    result.board = round((atArrow.x / laneWidthIn) * 39 + 1, 1); // 1 = 左緣
+    // 保齡球標準：板號從右邊算起（1 板在最右）。
+    // 影像座標 x 是從左算的英吋，所以要反轉。
+    result.board = round(40 - (atArrow.x / laneWidthIn) * 39, 1);
     result.arrowXIn = round(atArrow.x, 1);
   }
   // 入射角：箭頭列前後的切線夾角
@@ -584,7 +586,7 @@ function findBreakpoint(pts, arrowDistanceIn) {
   return {
     distanceIn: round(best.y, 1),
     xIn: round(best.x, 1),
-    board: round((best.x / 41.5) * 39 + 1, 1),
+    board: round(40 - (best.x / 41.5) * 39, 1),   // 標準板號（從右算）
     /* 箭頭列之後（＝進球道） */
     isPastArrows: best.y > arrowDistanceIn,
   };
@@ -610,10 +612,23 @@ export const LANE_DEFAULTS = {
 
 /** 由板號換算英吋（1 = 左側 gutter 邊） */
 export function boardToIn(board, laneWidthIn = 41.5) {
-  return ((board - 1) / 39) * laneWidthIn;
+  /* 板號從右算（1 板在最右）→ 影像座標從左算 → 需反轉 */
+  return ((40 - board) / 39) * laneWidthIn;
 }
 
-/** 由英吋換算板號 */
+/**
+ * 由英吋換算板號。
+ *
+ * ⚠️ 保齡球標準板號是從「右邊」算起（投球者面向瓶台時左手邊）。
+ *   對右手球來說，1 板在最右邊、39 板在最左邊，
+ *   進瓶的「pocket」是 7-10 板（7 板在右、10 板在中偏右）。
+ *   這個 App 的影像座標 x 是「從左算起的英吋」，
+ *   所以要反轉：board = 40 - x/laneWidth*39。
+ *
+ * 早期版本用 x/laneWidth*39+1（從左算），
+ * 會讓右手球的 pocket 變成 30-33 板 —— 跟保齡球轉播畫面完全不符，
+ * 教練也無法拿來對照調整線路。
+ */
 export function inToBoard(xIn, laneWidthIn = 41.5) {
-  return (xIn / laneWidthIn) * 39 + 1;
+  return 40 - (xIn / laneWidthIn) * 39;
 }

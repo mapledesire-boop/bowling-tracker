@@ -132,10 +132,17 @@ console.log('\n=== 5. 轉速 ===');
 
 console.log('\n=== 6. 板號換算 ===');
 {
-  ok('board 1 = 0 inch', near(boardToIn(1), 0, 0.001));
-  ok('board 40 = 41.5 inch', near(boardToIn(40), 41.5, 0.001));
+  /* 保齡球標準：板號從「右邊」算起（1 板在最右、39 板在最左）。
+     影像/球道座標 x 是從左算的英吋，所以 boardToIn 是反向的。 */
+  ok('board 1 在最右 = 41.5 英吋', near(boardToIn(1), 41.5, 0.001));
+  ok('board 40 在最左 = 0 英吋', near(boardToIn(40), 0, 0.001));
+  ok('board 20 = 球道中線', near(boardToIn(20), 41.5 * (40 - 20) / 39, 0.001));
   ok('inToBoard(boardToIn(x)) round-trip', near(inToBoard(boardToIn(18.3)), 18.3, 0.01));
-  ok('中間板號正確', near(boardToIn(20), 41.5 * 19 / 39, 0.001));
+  /* 右手球的 pocket：7-10 板 → 影像座標在球道中線偏右 */
+  ok('7 板在球道右側', boardToIn(7) > 41.5 * 0.6, 1);
+  ok('10 板接近中線偏右', near(boardToIn(10), 41.5 * 30 / 39, 0.001), 1);
+  ok('inToBoard 最左邊緣 = 40 板', near(inToBoard(0), 40, 0.01));
+  ok('inToBoard 最右 = 1 板', near(inToBoard(41.5), 1, 0.01));
 }
 
 console.log(`\n${'='.repeat(50)}\n通過 ${pass} 項，失敗 ${fail} 項\n`);

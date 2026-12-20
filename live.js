@@ -461,82 +461,114 @@ export function drawScoreboardLane(ctx, path, opt = {}) {
   const h = opt.h || ctx.canvas.height;
   const laneW = opt.laneWidthIn || 41.5;
   const arrowIn = opt.arrowDistanceIn || 180;
-  const LANE_VIEW = 300;  // 上半部顯示的球道長度（英吋）
-  const topH = h * 0.56; // 上半部高度
+  /* 上半部：從 foul line（最下）往 pins（最上）的俯視球道。
+     顯示 0~240 英吋（箭頭列 180"、pins 約 240"、foul line 0"）。 */
+  const LANE_VIEW = 240;
+  const topH = h * 0.60;   // 上半部（俯視球道）高度
+  const botH = h - topH;   // 下半部（pit 區）高度
 
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#0b1220';
   ctx.fillRect(0, 0, w, h);
 
   /* ---------- 上半部：俯視球道 ---------- */
-  const padX = 8;
+  const padX = 6;
   const lanePxPerIn = (w - padX * 2) / laneW;
   const toX = (xIn) => padX + xIn * lanePxPerIn;
+  /* y=0（foul line）在下方，y=LANE_VIEW（pins）在上方 */
   const toY = (yIn) => topH - (yIn / LANE_VIEW) * topH;
 
-  /* 球道底色與左右邊界 */
-  ctx.fillStyle = '#e9edf2';
+  /* pins 的位置（距離 foul line 約 240 吋） */
+  const PINS_Y = 234;
+
+  /* 球道底色 */
+  ctx.fillStyle = '#e7ecf2';
   ctx.fillRect(padX, 0, w - padX * 2, topH);
   /* 木紋 */
-  ctx.strokeStyle = 'rgba(120,140,165,.24)';
+  ctx.strokeStyle = 'rgba(120,140,165,.20)';
   ctx.lineWidth = 1;
-  for (let x = padX; x < w - padX; x += 4) {
+  for (let x = padX; x < w - padX; x += 5) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, topH); ctx.stroke();
   }
-  /* 左右邊界 */
-  ctx.strokeStyle = 'rgba(30,45,70,.55)';
+  /* gutters（左右溝槽）與邊界 */
+  ctx.fillStyle = '#39465c';
+  ctx.fillRect(0, 0, padX, topH);
+  ctx.fillRect(w - padX, 0, padX, topH);
+  ctx.strokeStyle = 'rgba(25,38,60,.65)';
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(padX, 0); ctx.lineTo(padX, topH); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(w - padX, 0); ctx.lineTo(w - padX, topH); ctx.stroke();
 
-  /* 尾部（pins）區 */
-  const pinTop = toY(0);
-  ctx.fillStyle = '#8fa3bd';
-  ctx.fillRect(padX, 0, w - padX * 2, pinTop);
-  ctx.fillStyle = '#0b1220';
-  /* pin 圖案（簡化） */
-  const pinRows = [[0, 0], [1, 0], [2, 1], [3, 2], [4, 3]];
-  for (const [r, c] of pinRows) {
-    const px = (w / 2) + (c - 1.5) * 9;
-    const py = 16 + r * 8;
-    ctx.beginPath(); ctx.arc(px, py, 3.4, 0, Math.PI * 2); ctx.fill();
+  /* pin deck（瓶台）：靠近頂端的一小塊 */
+  const deckTop = toY(PINS_Y + 12);
+  const deckBot = toY(PINS_Y - 22);
+  ctx.fillStyle = '#c3d0e2';
+  ctx.fillRect(padX, deckTop, w - padX * 2, deckBot - deckTop);
+  /* pin 圖案（三角形排列：1 瓶在前，3 瓶在後） */
+  const pinY = (deckTop + deckBot) / 2 + 4;
+  const pinR = Math.max(2.6, w * 0.016);
+  ctx.fillStyle = '#16233a';
+  const pins = [[0, 0], [-1, -1], [1, -1], [-2, -2], [0, -2], [2, -2]];
+  for (const [ox, oy] of pins) {
+    ctx.beginPath();
+    ctx.arc(w / 2 + ox * pinR * 2.1, pinY + oy * pinR * 1.85, pinR, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  /* 板位標記（7-10 的三角形，從遠到近為 10,9,8,7） */
-  const boardY = 60;
+  /* 板位標記（7/8/9/10 在 pins 前方、靠近瓶台）
+     ⚠️ 保齡球標準編號從「右邊」算起（投球者面向瓶台時）。
+        轉播畫面的俯視角度是從投球者後方看出去，
+        所以畫面上「左→右」對應的是「10→7」（右手球的 pocket 在畫面右側）。
+        這裡也用同樣的角度畫，讓數字能直接跟球對照。 */
+  const boardY = PINS_Y - 42;
   const marks = [
-    { board: 10, dx: -0.62 }, { board: 9, dx: -0.21 },
-    { board: 8, dx: 0.21 }, { board: 7, dx: 0.62 },
+    { board: 10, dx: -0.21 }, { board: 9, dx: 0.21 },
+    { board: 8, dx: 0.62 }, { board: 7, dx: 1.02 },
   ];
   ctx.font = 'bold 11px system-ui';
   ctx.textAlign = 'center';
   for (const m of marks) {
-    const bx = toX(laneW / 2 + m.dx * laneW * 0.30);
+    const bx = toX(laneW * 0.5 + m.dx * laneW * 0.5);
     const by = toY(boardY);
-    ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill();
-    ctx.strokeStyle = '#4b5f7d'; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.fillStyle = '#243044'; ctx.fillText(String(m.board), bx, by + 4);
+    ctx.beginPath(); ctx.arc(bx, by, 10.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
+    ctx.strokeStyle = '#3d4f6b'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#1d2a3f'; ctx.fillText(String(m.board), bx, by + 4);
   }
 
-  /* 理想線路（從 foul line 中間略偏右到 10 板）——用淺紅色虛線 */
-  ctx.strokeStyle = 'rgba(220,60,80,.85)';
+  /* 其他板位的細刻度（每 5 板一個小點；板號從右算） */
+  ctx.fillStyle = 'rgba(60,80,110,.40)';
+  for (let b = 5; b <= 35; b += 5) {
+    const bx = toX(laneW * (1 - (b - 1) / 39));
+    ctx.beginPath(); ctx.arc(bx, toY(boardY), 1.6, 0, Math.PI * 2); ctx.fill();
+  }
+
+  /* 理想線路（从 foul line 略偏右 → 10 板 pocket），淺紅虛線 */
+  ctx.strokeStyle = 'rgba(214,54,74,.85)';
   ctx.lineWidth = 2;
   ctx.setLineDash([5, 4]);
   ctx.beginPath();
-  ctx.moveTo(toX(laneW * 0.44), toY(0));
-  ctx.lineTo(toX(laneW * 0.68), toY(boardY + 20));
+  ctx.moveTo(toX(laneW * 0.46), toY(0));
+  ctx.lineTo(toX(laneW * 0.38), toY(boardY));
   ctx.stroke();
   ctx.setLineDash([]);
 
   /* 箭頭列 */
   const ay = toY(arrowIn);
   if (ay > 0 && ay < topH) {
-    ctx.strokeStyle = 'rgba(60,80,110,.45)';
+    ctx.strokeStyle = 'rgba(50,70,100,.40)';
     ctx.lineWidth = 1;
-    ctx.setLineDash([3, 4]);
+    ctx.setLineDash([3, 5]);
     ctx.beginPath(); ctx.moveTo(padX, ay); ctx.lineTo(w - padX, ay); ctx.stroke();
     ctx.setLineDash([]);
+    /* 七個箭頭 */
+    ctx.fillStyle = 'rgba(45,65,95,.55)';
+    for (let i = 0; i < 7; i++) {
+      const bx = toX(laneW * (0.2 + i * 0.1));
+      ctx.beginPath();
+      ctx.moveTo(bx - 4, ay + 5); ctx.lineTo(bx + 4, ay + 5); ctx.lineTo(bx, ay - 3);
+      ctx.closePath(); ctx.fill();
+    }
   }
 
   /* 球軌跡曲線 */
@@ -561,16 +593,26 @@ export function drawScoreboardLane(ctx, path, opt = {}) {
   }
 
   /* ---------- 下半部：pit 區 ---------- */
-  ctx.fillStyle = '#5b6b85';
-  ctx.fillRect(0, topH, w, h - topH);
-  ctx.fillStyle = '#3d4a60';
-  const pitW = (w - padX * 2) * 0.52;
+  ctx.fillStyle = '#6b7c96';
+  ctx.fillRect(0, topH, w, botH);
+  /* pit 坑（中央較暗的長形區） */
+  ctx.fillStyle = '#39445a';
+  const pitW = (w - padX * 2) * 0.46;
   const pitX = (w - pitW) / 2;
-  ctx.fillRect(pitX, topH + 6, pitW, (h - topH) - 12);
-  /* pit 裡的球（左右各一排） */
-  ctx.fillStyle = '#e8edf4';
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath(); ctx.arc(pitX + 22 + i * 10, topH + 22, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(pitX, topH + 5, pitW, botH - 10);
+  /* 左右兩排的球（示意） */
+  const ballR = Math.max(3.2, w * 0.019);
+  ctx.fillStyle = '#e9eef6';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath(); ctx.arc(pitX - ballR * 2.6, topH + 24 + i * ballR * 3.1, ballR, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(pitX + pitW + ballR * 2.6, topH + 24 + i * ballR * 3.1, ballR, 0, Math.PI * 2); ctx.fill();
+  }
+  /* pin 殘留（白點散在 pit 裡） */
+  ctx.fillStyle = 'rgba(240,244,250,.9)';
+  for (let i = 0; i < 7; i++) {
+    const px = pitX + pitW * (0.12 + (i % 4) * 0.26);
+    const py = topH + 20 + Math.floor(i / 4) * ballR * 3.4;
+    ctx.beginPath(); ctx.arc(px, py, ballR * 0.85, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -599,11 +641,12 @@ function drawSBTag(ctx, x, y, text, bg) {
   ctx.fillText(text, tx + tw / 2, ty + 13);
 }
 
-/* 影像座標 → 板位 */
+/* 影像座標（從左算的英吋）→ 板位
+ * 保齡球標準：板號從右邊算起（1 板在最右、39 板在最左），
+ * 右手球的 pocket 是 7-10 板。影像 x 是從左算，所以要反轉。 */
 function engine2Board(xIn, laneWidthIn) {
   if (xIn == null) return null;
-  /* 板位 1~39：左邊界 = 板 1，右邊界 = 板 39 */
-  const board = Math.round((xIn / laneWidthIn) * 38) + 1;
+  const board = Math.round(40 - (xIn / laneWidthIn) * 39);
   return Math.max(1, Math.min(39, board));
 }
 
