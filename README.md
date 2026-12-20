@@ -134,6 +134,31 @@ Strikee Bowling 這類 App 的核心都是「用手機影片量測」，而不�
 
 ---
 
+## 真實影片驗證工具
+
+`analyse-real.mjs` — 用真實影片跑與 App **完全相同**的量測引擎：
+
+```bash
+# 1. 下載影片（支援 Google Drive / Google Cloud Storage）
+python3 /tmp/fetch-clip.py "<分享網址>"
+
+# 2. 分析
+node analyse-real.mjs /tmp/bowling-real/clip_xxx.mp4 --fps 30
+# 有校準點時（4 點，影像正規化座標）
+node analyse-real.mjs clip.mp4 --calib calib.json
+```
+
+流程：`ffmpeg 抽影格 → 純 JS PNG 解碼 → medianBackground → detectBall
+→ extractCrop → estimateRotationSeries → solveHomography → computeMetrics`
+
+輸出包含：偵測率、球速（mph/kmh）、轉速（rpm）、板位、入射角、折返點。
+
+**偵測率是關鍵指標**：真實球道有油膜、反光、觀眾背影，
+若偵測率 < 60% 表示對比度不足，需要調 `detectBall` 的 threshold
+或 `minArea`，而不是硬把結果當成真值。
+
+---
+
 ## 球道規格（JPBA 標準）
 
 | 項目 | 數值 |
