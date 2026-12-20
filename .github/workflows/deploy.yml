@@ -37,8 +37,8 @@ jobs:
           set -euo pipefail
           # 端對端驗證需要合成影片的每一幀。
           # CI 沒有 frames/（已被 .gitignore 排除），所以現場產生。
+          # PNG 解碼用純 JS（png-decode.mjs），runner 不需要 ffmpeg。
           python3 make-testvideo.py
-          apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null
           node e2e-test.mjs
 
       - name: Upload artifact

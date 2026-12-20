@@ -1,30 +1,37 @@
 /* e2e-test.mjs — 端對端驗證：把合成影片的影格餵進「跟 App 完全相同」的流程，
  * 確認偵測 → 單應性 → 速度／轉速／板位 全部正確。
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import * as E from './engine.js';
+import { decodePNG } from './png-decode.mjs';
 
-/* 讀取 PNG 需要解碼…環境沒有 canvas，所以改用 ffmpeg 直接輸出 rawvideo gray。 */
-const FRAMES = 90, W = 480, H = 360;   // 與 App 一致的縮圖尺寸
+/* 讀取 PNG 需要解碼 → 用純 JS 的 png-decode.mjs（不依賴 ffmpeg／canvas）
+   這樣測試在 GitHub Actions runner 上也能直接跑。 */
+const FRAMES = 90, SRC_W = 640, SRC_H = 480;   // 合成影片原始尺寸
+const W = 480, H = 360;                       // App 使用的縮圖尺寸
 
-console.log('產生 rawvideo…');
-await new Promise((res, rej) => {
-  const p = spawn('ffmpeg', ['-y', '-framerate', '30', '-i', 'frames/f%04d.png',
-    '-vf', `scale=${W}:${H}`, '-pix_fmt', 'gray', '-f', 'rawvideo', '/tmp/bt_raw.gray'],
-    { stdio: 'ignore' });
-  p.on('close', c => c === 0 ? res() : rej(new Error('ffmpeg failed ' + c)));
-});
-
-const buf = fs.readFileSync('/tmp/bt_raw.gray');
-const frameSize = W * H;
+console.log('解碼影格…');
+/* 縮圖：以最近鄰取樣（對應 App 用 canvas drawImage 的降取樣行為） */
+function downscale(gray, sw, sh, dw, dh) {
+  const out = new Float32Array(dw * dh);
+  for (let y = 0; y < dh; y++) {
+    const sy = Math.min(sh - 1, Math.floor(y * sh / dh));
+    for (let x = 0; x < dw; x++) {
+      const sx = Math.min(sw - 1, Math.floor(x * sw / dw));
+      out[y * dw + x] = gray[sy * sw + sx];
+    }
+  }
+  return out;
+}
 const frames = [];
 for (let i = 0; i < FRAMES; i++) {
-  // rawvideo gray 是 1 byte/pixel；轉成 Float32Array 需逐像素展開
-  const off = i * frameSize;
-  const f = new Float32Array(frameSize);
-  for (let p = 0; p < frameSize; p++) f[p] = buf[off + p];
-  frames.push(f);
+  const file = `frames/f${String(i).padStart(4, '0')}.png`;
+  if (!fs.existsSync(file)) throw new Error(`缺少測試影格: ${file}（請先執行 python3 make-testvideo.py）`);
+  const { width, height, gray } = decodePNG(fs.readFileSync(file));
+  if (width !== SRC_W || height !== SRC_H) {
+    throw new Error(`影格尺寸不符: ${width}x${height}（預期 ${SRC_W}x${SRC_H}）`);
+  }
+  frames.push(downscale(gray, width, height, W, H));
 }
 console.log(`讀到 ${frames.length} 幀，每幀 ${W}x${H}`);
 
