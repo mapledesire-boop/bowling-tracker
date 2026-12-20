@@ -103,6 +103,21 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
 .rec-dot.on i{animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.25}}
 
+/* ---------- 實時 HUD ---------- */
+.hud{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:7px;flex-wrap:wrap;pointer-events:none}
+.hud .chip{background:rgba(8,14,28,.72);backdrop-filter:blur(8px);border:1px solid rgba(120,160,220,.22);
+  border-radius:11px;padding:5px 9px;min-width:62px;line-height:1.15}
+.hud .chip .k{font-size:9.5px;color:#9db2d4;font-weight:600;letter-spacing:.02em}
+.hud .chip .v{font-size:17px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.hud .chip .v small{font-size:9.5px;color:#9db2d4;font-weight:700;margin-left:1px}
+.hud .chip.on{border-color:rgba(56,189,248,.6);box-shadow:0 0 0 1px rgba(56,189,248,.18)}
+.hud .chip.hot .v{color:#fbbf24}
+.hud .chip.bad .v{color:#fb7185}
+.live-lane{position:absolute;left:10px;bottom:10px;width:132px;border-radius:10px;
+  background:rgba(8,14,28,.78);backdrop-filter:blur(8px);border:1px solid rgba(120,160,220,.22)}
+.live-badge{position:absolute;right:10px;top:10px;background:rgba(8,14,28,.72);backdrop-filter:blur(8px);
+  border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700;color:#9db2d4;pointer-events:none}
+
 /* ---------- 列表 ---------- */
 .shot-item{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px}
 .shot-item .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:7px}
@@ -178,6 +193,15 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
     <div class="vid-wrap" id="vidWrap" style="display:none">
       <video id="video" playsinline muted autoplay></video>
       <canvas class="overlay" id="overlay"></canvas>
+      <div class="hud" id="liveHud" style="display:none">
+        <div class="chip" id="hudSpeed"><div class="k">球速</div><div class="v">—<small>mph</small></div></div>
+        <div class="chip" id="hudRev"><div class="k">轉速</div><div class="v">—<small>rpm</small></div></div>
+        <div class="chip" id="hudBoard"><div class="k">板位</div><div class="v">—</div></div>
+        <div class="chip" id="hudAngle"><div class="k">入射角</div><div class="v">—<small>°</small></div></div>
+        <div class="chip" id="hudDist"><div class="k">行進</div><div class="v">—<small>in</small></div></div>
+      </div>
+      <div class="live-badge" id="liveBadge" style="display:none">⚡ 即時量測中</div>
+      <canvas class="live-lane" id="liveLane" width="132" height="220" style="display:none"></canvas>
       <div class="rec-dot" id="recDot"><i></i><span id="recTime">0.0s</span></div>
     </div>
 
@@ -197,6 +221,11 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
         <button class="btn danger" id="btnStop">■ 結束</button>
       </div>
       <p class="hint" id="hintRec">點「開始投球」後，等球出手，碰到瓶後按「結束」。</p>
+      <div class="row" style="margin-top:4px">
+        <button class="btn ghost sm" id="btnLiveToggle">⚡ 開啟即時量測</button>
+        <button class="btn ghost sm" id="btnRecalBG" style="display:none">重新建立背景</button>
+      </div>
+      <p class="hint" id="liveHint" style="margin-top:7px"></p>
     </div>
 
     <div id="captureBusy" style="display:none" class="busy">
@@ -388,6 +417,15 @@ let mediaRecorder = null, mediaStream = null, chunks = [];
 let recording = false, recStartAt = 0, recTimer = null;
 let analysing = false;
 
+/* 即時量測 */
+let liveOn = false;          // 使用者是否開啟即時量測
+let liveAn = null;           // LiveAnalyzer 實例
+let liveCanvas = null, liveCtx = null, liveW = 0, liveH = 0;
+let liveLaneCtx = null;
+let liveRaf = 0;             // requestAnimationFrame 句柄
+let liveBusy = false;        // 避免同一幀重複處理
+let liveLastT = 0;
+
 /* ============================================================
  * 小工具
  * ========================================================== */
@@ -577,7 +615,19 @@ function startRecording() {
   mediaRecorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   mediaRecorder.onstop = () => {
     const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
-    analyseVideoFile(blob);
+    /* 如果有即時分析的結果，直接用（更快，且是使用者看著跑的數字）；
+       沒有的話才走批次分析。 */
+    const liveM = liveFinalize();
+    if (liveM && liveM.speedMph != null) {
+      lastVideoBlob = blob;
+      lastResult = liveM;
+      showResult(liveM);
+      stopLive();
+      $('btnLiveToggle').innerHTML = '⚡ 開啟即時量測';
+      toast('已用即時量測結果', '');
+    } else {
+      analyseVideoFile(blob);
+    }
   };
   mediaRecorder.start();
   recording = true;
@@ -598,6 +648,159 @@ function stopRecording() {
   $('hintRec').textContent = '點「開始投球」後，等球出手，碰到瓶後按「結束」。';
   try { mediaRecorder.stop(); } catch (e) { console.error(e); }
 }
+
+/* ============================================================
+ * 即時量測：邊拍邊算
+ * ========================================================== */
+import * as L from './live.js?v=1';
+
+/** 建立（或重建）即時分析器的單應性矩陣 */
+function liveHomography(aw, ah) {
+  if (cal.calibrated && cal.calibSrc && cal.calibDst) {
+    const src = cal.calibSrc.map(p => [p[0] * aw, p[1] * ah]);
+    return E.solveHomography(src, cal.calibDst);
+  }
+  return E.solveHomography(
+    [[0, 0], [aw, 0], [aw, ah], [0, ah]],
+    [[0, 0], [cal.laneWidthIn, 0], [cal.laneWidthIn, cal.arrowDistanceIn * 1.6], [0, cal.arrowDistanceIn * 1.6]],
+  );
+}
+
+function startLive() {
+  if (!mediaStream) return;
+  const v = $('video');
+  if (!v.videoWidth) { toast('相機尚未就緒', 'bad'); return; }
+
+  liveOn = true;
+  liveBusy = false;
+
+  /* 分析解析度：縮到寬度 ≤ 480（與批次版一致） */
+  const MAX_W = 480;
+  const scale = Math.min(1, MAX_W / v.videoWidth);
+  liveW = Math.max(2, Math.round(v.videoWidth * scale));
+  liveH = Math.max(2, Math.round(v.videoHeight * scale));
+
+  liveCanvas = liveCanvas || document.createElement('canvas');
+  liveCanvas.width = liveW; liveCanvas.height = liveH;
+  liveCtx = liveCanvas.getContext('2d', { willReadFrequently: true });
+
+  liveAn = new L.LiveAnalyzer({
+    width: liveW, height: liveH,
+    laneWidthIn: cal.laneWidthIn,
+    arrowDistanceIn: cal.arrowDistanceIn,
+    armFrames: 24,
+  });
+  liveAn.H = liveHomography(liveW, liveH);
+
+  $('liveHud').style.display = 'flex';
+  $('liveBadge').style.display = 'block';
+  $('liveLane').style.display = 'block';
+  $('liveHint').textContent = '正在建立背景（需要球不在畫面內約 1 秒）…';
+  $('btnRecalBG').style.display = 'none';
+
+  liveLaneCtx = $('liveLane').getContext('2d');
+
+  if (liveRaf) cancelAnimationFrame(liveRaf);
+  liveRaf = requestAnimationFrame(liveTick);
+}
+
+function stopLive() {
+  liveOn = false;
+  if (liveRaf) { cancelAnimationFrame(liveRaf); liveRaf = 0; }
+  $('liveHud').style.display = 'none';
+  $('liveBadge').style.display = 'none';
+  $('liveLane').style.display = 'none';
+  $('btnRecalBG').style.display = 'none';
+  $('liveHint').textContent = '';
+  liveAn = null;
+}
+
+/** 把即時數值寫到 HUD */
+function updateLiveHUD(out) {
+  const set = (id, val, unit, cls) => {
+    const el = $(id);
+    if (!el) return;
+    const v = el.querySelector('.v');
+    v.innerHTML = (val == null ? '—' : (typeof val === 'number' ? (Math.round(val * 10) / 10) : val)) +
+      (unit ? '<small>' + unit + '</small>' : '');
+    el.className = 'chip' + (cls ? ' ' + cls : '');
+  };
+  set('hudSpeed', out.speedMph, 'mph', out.speedMph != null ? 'on' : '');
+  set('hudRev', out.revRate, 'rpm', out.revRate != null ? 'hot' : '');
+  set('hudBoard', out.board, '', out.board != null ? 'on' : '');
+  set('hudAngle', out.entryAngleDeg, '°', '');
+
+  /* 行進距離：從 foul line 起的總距離 */
+  const path = out.path || [];
+  if (path.length) {
+    const last = path[path.length - 1];
+    set('hudDist', Math.round(last.y), 'in', '');
+  } else {
+    set('hudDist', null, 'in', '');
+  }
+
+  /* 即時軌跡曲線 */
+  if (liveLaneCtx && path.length) {
+    L.drawLiveLane(liveLaneCtx, path, {
+      w: $('liveLane').width, h: $('liveLane').height,
+      laneWidthIn: cal.laneWidthIn, arrowDistanceIn: cal.arrowDistanceIn,
+    });
+  }
+}
+
+function liveTick() {
+  if (!liveOn) return;
+  liveRaf = requestAnimationFrame(liveTick);
+
+  const v = $('video');
+  if (!v || v.readyState < 2 || !liveAn || liveBusy) return;
+
+  liveBusy = true;
+  try {
+    liveCtx.drawImage(v, 0, 0, liveW, liveH);
+    const id = liveCtx.getImageData(0, 0, liveW, liveH);
+    const gray = E.toGray(id);
+    const t = v.currentTime;
+
+    const out = liveAn.push(gray, t, E);
+
+    if (out.phase === 'arming') {
+      $('liveHint').textContent =
+        `正在建立背景… ${Math.round((out.progress || 0) * 100)}%（這時球不要在畫面裡）`;
+      /* 背景建立中就畫空軌跡（讓畫面乾淨） */
+      if (liveLaneCtx) L.drawLiveLane(liveLaneCtx, [], {});
+    } else {
+      $('liveHint').textContent = out.det
+        ? '即時量測中 ✅ 球速、轉速、板位都會即時更新'
+        : '等待球進入畫面…';
+      if (out.det) $('btnRecalBG').style.display = 'inline-block';
+      updateLiveHUD(out);
+    }
+  } catch (e) {
+    console.error('live tick error', e);
+  }
+  liveBusy = false;
+}
+
+/** 用即時分析的結果產生最終紀錄 */
+function liveFinalize() {
+  if (!liveAn || !liveAn.track.length) return null;
+  const m = liveAn.finalize(E);
+  if (!m) return null;
+  m.source = 'live';
+  m.recordedAt = Date.now();
+  return m;
+}
+
+$('btnLiveToggle').addEventListener('click', () => {
+  if (liveOn) { stopLive(); $('btnLiveToggle').innerHTML = '⚡ 開啟即時量測'; }
+  else { startLive(); $('btnLiveToggle').innerHTML = '⏹ 關閉即時量測'; }
+});
+$('btnRecalBG').addEventListener('click', () => {
+  if (!liveAn) return;
+  liveAn.arm();
+  $('liveHint').textContent = '重新建立背景中…（球請先離開畫面）';
+});
 
 /* ============================================================
  * 影片分析
