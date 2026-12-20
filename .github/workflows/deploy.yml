@@ -26,6 +26,11 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      - name: 執行測試（量測引擎）
+        run: |
+          set -euo pipefail
+          node test-engine.mjs
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

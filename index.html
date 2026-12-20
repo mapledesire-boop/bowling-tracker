@@ -602,6 +602,7 @@ function stopRecording() {
 async function analyseVideoFile(file) {
   if (analysing) return;
   analysing = true;
+  lastVideoBlob = file;
   $('captureIdle').style.display = 'none';
   $('captureLive').style.display = 'none';
   $('captureBusy').style.display = 'block';
@@ -639,17 +640,22 @@ async function analyseVideoFile(file) {
     // 1) 抽幀（縮圖）
     const frames = [];
     const times = [];
+    let calRefFrame = null;   // 第一幀（作為日後校準的參考圖）
     for (let i = 0; i < frameCount; i++) {
       const t = i * step;
       await seekTo(vid, t);
       cx.drawImage(vid, 0, 0, aw, ah);
       const id = cx.getImageData(0, 0, aw, ah);
+      if (i === 0) calRefFrame = id;   // 保留第一幀供校準使用
       frames.push(E.toGray(id));
       times.push(t);
       $('busyText').textContent = `抽幀分析中… ${Math.round((i + 1) / frameCount * 100)}%`;
       if (i % 6 === 0) await new Promise(r => setTimeout(r, 0)); // 讓 UI 有機會重繪
     }
     URL.revokeObjectURL(url);
+    /* 存下參考幀：使用者可用這張圖做幾何校準，
+       避免「用相機現場校準」與「實際分析的影片」視角不一致。 */
+    if (calRefFrame) calLastFrame = { data: calRefFrame.data, w: aw, h: ah };
 
     // 2) 背景 + 球追蹤
     $('busyText').textContent = '偵測球的位置…';
@@ -947,6 +953,8 @@ $('btnCoach').addEventListener('click', () => {
  * ========================================================== */
 let calPts = [];          // 影像座標（已縮放到分析尺寸）
 let calImage = null;      // 保留一張參考圖（畫在 canvas 上讓使用者點）
+let calLastFrame = null;  // 最近一次分析影片的第一幀（供校準使用）
+let lastVideoBlob = null; // 最近一次分析的影片（校準後可直接重新分析）
 
 /** 開啟校準；calImage 為 ImageData 或 null（用手機即時畫面） */
 function openCalibration() {
@@ -992,9 +1000,15 @@ $('calCanvas').addEventListener('click', ev => {
   if (calPts.length >= 4) return;
   const cv = $('calCanvas');
   const rect = cv.getBoundingClientRect();
+  /* 防呆：點在 canvas 外或負座標一律忽略
+     （畫面超出視窗時 getBoundingClientRect 會出現負值，會算出負的正規化座標） */
+  if (!rect.width || !rect.height) return;
+  const px = ev.clientX - rect.left;
+  const py = ev.clientY - rect.top;
+  if (px < 0 || py < 0 || px > rect.width || py > rect.height) return;
   // 顯示座標 → canvas 內部座標
-  const u = (ev.clientX - rect.left) / rect.width * cv.width;
-  const v = (ev.clientY - rect.top) / rect.height * cv.height;
+  const u = px / rect.width * cv.width;
+  const v = py / rect.height * cv.height;
   calPts.push({ u, v });
   $('calStatus').textContent = `已選 ${calPts.length} / 4 點`;
   $('calApply').disabled = calPts.length !== 4;
@@ -1003,10 +1017,19 @@ $('calCanvas').addEventListener('click', ev => {
 $('calResetPts').addEventListener('click', () => { calPts = []; $('calStatus').textContent = '已選 0 / 4 點'; $('calApply').disabled = true; drawCalCanvas(); });
 $('calClose').addEventListener('click', () => $('calModal').classList.remove('on'));
 $('btnCalOpen').addEventListener('click', async () => {
-  // 用目前相機畫面當參考圖（若相機已開啟），否則請使用者先開始錄影
-  if (mediaStream && $('video').videoWidth) {
+  /* 優先順序：
+     1. 最近一次分析的影片第一幀（與要分析的影片視角一致 → 最準）
+     2. 目前相機畫面
+     3. 沒有 → 使用空白畫面 */
+  const cv = $('calCanvas');
+  if (calLastFrame) {
+    const tmp = document.createElement('canvas');
+    tmp.width = cv.width; tmp.height = cv.height;
+    const tc = tmp.getContext('2d', { willReadFrequently: true });
+    tc.drawImage(calLastFrame.data, 0, 0, cv.width, cv.height);
+    calImage = tc.getImageData(0, 0, cv.width, cv.height);
+  } else if (mediaStream && $('video').videoWidth) {
     const v = $('video');
-    const cv = $('calCanvas');
     const tmp = document.createElement('canvas');
     tmp.width = cv.width; tmp.height = cv.height;
     const tc = tmp.getContext('2d', { willReadFrequently: true });
@@ -1026,6 +1049,11 @@ $('calApply').addEventListener('click', () => {
   const D = cal.arrowDistanceIn;
   /* 正規化座標（0~1）：這樣不管原影片多大、縮圖多大都能套用。 */
   const srcNorm = calPts.map(p => [p.u / 640, p.v / 480]);
+  /* 防呆：四點必須都落在畫面內 */
+  if (srcNorm.some(p => p[0] < 0 || p[0] > 1 || p[1] < 0 || p[1] > 1)) {
+    toast('校準失敗：選點超出畫面範圍，請重選', 'bad');
+    return;
+  }
   const dst = [[0, 0], [W, 0], [W, D], [0, D]];
   try {
     /* 先用正規化座標算一份單應性（驗證不共線），实际套用時再乘上分析尺寸。 */
@@ -1041,8 +1069,14 @@ $('calApply').addEventListener('click', () => {
     localStorage.setItem('bt_cal', JSON.stringify(cal));
     localStorage.setItem('bt_cal_at', new Date().toLocaleString('zh-TW'));
     $('calModal').classList.remove('on');
-    toast('校準完成！之後量測會自動換算球道座標', 'good');
     renderCalState();
+    /* 有上一段影片就直接重新分析，讓使用者馬上看到校準後的結果 */
+    if (lastVideoBlob) {
+      toast('校準完成，正在重新分析…', 'good');
+      setTimeout(() => analyseVideoFile(lastVideoBlob), 300);
+    } else {
+      toast('校準完成！之後量測會自動換算球道座標', 'good');
+    }
   } catch (e) {
     toast('校準失敗：' + (e.message || e), 'bad');
   }
