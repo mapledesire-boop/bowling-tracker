@@ -200,23 +200,53 @@ function bilinear(data, w, h, x, y) {
  * 估算球面紋理的旋轉角（度）。
  * 做法：把前一幀的裁切旋轉某個角度，與目前幀的裁切比對差異（SAD），
  * 取差異最小者。回傳 (−180, 180]。
+ *
+ * 關鍵：比對前必須做「高通濾波」。
+ *   球的截取區大部分是平滑的徑向明暗漸層（一個對稱的大訊號），
+ *   指孔／花紋只佔很小一部分。若直接比對整張裁切，
+ *   SAD 會被漸層主導 → 每幀都判定為 0° → 量不到轉速。
+ *   扣掉低頻（局部平均）後，讓非對稱紋理成為主要訊號。
  */
 export function estimateRotation(prevCrop, curCrop, stepDeg = 6) {
   if (!prevCrop || !curCrop || prevCrop.size !== curCrop.size) return null;
-  // 正規化為零均值、單位範圍，避免整體亮度變化影響
-  const a = normalize(rotateCrop(prevCrop, 0).data);
-  const b = normalize(curCrop.data);
+  const a = normalize(highPass(rotateCrop(prevCrop, 0).data, prevCrop.size));
+  const b = normalize(highPass(curCrop.data, curCrop.size));
   let bestAngle = 0, bestErr = Infinity;
   for (let d = -180; d <= 180; d += stepDeg) {
-    const err = sad(normalize(rotateCrop(prevCrop, d).data), b);
+    const err = sad(normalize(highPass(rotateCrop(prevCrop, d).data, prevCrop.size)), b);
     if (err < bestErr) { bestErr = err; bestAngle = d; }
   }
   // 細化
   for (let d = bestAngle - stepDeg; d <= bestAngle + stepDeg; d += stepDeg / 2) {
-    const err = sad(normalize(rotateCrop(prevCrop, d).data), b);
+    const err = sad(normalize(highPass(rotateCrop(prevCrop, d).data, prevCrop.size)), b);
     if (err < bestErr) { bestErr = err; bestAngle = d; }
   }
   return bestAngle;
+}
+
+/**
+ * 高通濾波：扣掉每像素的局部平均（盒式模糊），
+ * 只留下高頻細節（指孔、邊緣、紋理）。
+ */
+export function highPass(data, size) {
+  const R = 2; // 模糊半徑
+  const out = new Float32Array(size * size);
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      let sum = 0, cnt = 0;
+      for (let dj = -R; dj <= R; dj++) {
+        const jj = j + dj;
+        if (jj < 0 || jj >= size) continue;
+        for (let di = -R; di <= R; di++) {
+          const ii = i + di;
+          if (ii < 0 || ii >= size) continue;
+          sum += data[jj * size + ii]; cnt++;
+        }
+      }
+      out[j * size + i] = data[j * size + i] - sum / cnt;
+    }
+  }
+  return out;
 }
 
 function normalize(arr) {

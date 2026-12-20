@@ -272,14 +272,17 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
   <div class="card">
     <h2>⚙️ 球道校準</h2>
     <p class="hint" style="margin-top:0">
-      為求球速與板位精準，需先做一次<b>幾何校準</b>：在影片中找出 4 個已知位置點
-      （例如 4 個箭頭），對應到真實球道座標。
+      球速與板位的精準度取決於「影像 ↔ 真實球道」的換算。
+      做一次<b>幾何校準</b>：在拍到的畫面上點選 4 個球道角，App 會記住這組參數，
+      之後量測就會自動換算。
     </p>
-    <label class="fld"><span>球道寬度（英吋，標準 41.5）</span>
+    <button class="btn primary" id="btnCalOpen">📐 開始校準（點選 4 點）</button>
+    <div id="calState" style="margin-top:12px"></div>
+    <label class="fld" style="margin-top:16px"><span>球道寬度（英吋，標準 41.5）</span>
       <input type="number" id="calLaneWidth" value="41.5" step="0.1"></label>
-    <label class="fld"><span> foul line → 箭頭列（英吋，標準 180 = 15 呎）</span>
+    <label class="fld"><span>foul line → 箭頭列（英吋，標準 180 = 15 呎）</span>
       <input type="number" id="calArrowDist" value="180" step="1"></label>
-    <button class="btn ghost" id="btnCalReset" style="margin-top:4px">重設為標準規格</button>
+    <button class="btn ghost" id="btnCalReset" style="margin-top:4px">重設為標準規格（不使用校準）</button>
   </div>
 
   <div class="card">
@@ -311,6 +314,26 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
 </div>
 
 <button class="fab" id="fab">🎯</button>
+
+<!-- 校準 Modal -->
+<div class="modal" id="calModal">
+  <div class="modal-box" style="position:relative">
+    <button class="modal-close" id="calClose">×</button>
+    <h3>球道校準</h3>
+    <p class="hint" style="margin-top:0">
+      在畫面上依序點選 <b>4 個球道角</b>：<br>
+      ① 近端左 gutter　② 近端右 gutter<br>
+      ③ 遠端右 gutter　④ 遠端左 gutter<br>
+      <span style="color:var(--warn)">先拍一張含完整球道的照片（或影片），再來點選。</span>
+    </p>
+    <canvas id="calCanvas" width="640" height="480" style="width:100%;border-radius:12px;background:#0e1728;cursor:crosshair;touch-action:none"></canvas>
+    <p class="hint" id="calStatus">已選 0 / 4 點</p>
+    <div class="row" style="margin-top:10px">
+      <button class="btn ghost" id="calResetPts">重選</button>
+      <button class="btn primary" id="calApply" disabled>套用</button>
+    </div>
+  </div>
+</div>
 
 <div class="install-tip" id="installTip">
   <div class="txt"><b>安裝到主畫面</b>像 App 一樣開啟，離線也能看紀錄</div>
@@ -663,11 +686,18 @@ async function analyseVideoFile(file) {
 
     // 3) 幾何校準
     $('busyText').textContent = '換算球道座標…';
-    // 影像邊界對應球道：x 0→左 gutter, x w→右 gutter；y 0→出手點, y h→箭頭列之後
-    const Hm = E.solveHomography(
-      [[0, 0], [aw, 0], [aw, ah], [0, ah]],
-      [[0, 0], [cal.laneWidthIn, 0], [cal.laneWidthIn, cal.arrowDistanceIn * 1.6], [0, cal.arrowDistanceIn * 1.6]],
-    );
+    let Hm;
+    if (cal.calibrated && cal.calibSrc && cal.calibDst) {
+      /* 使用使用者校準的四點（正規化座標 → 換算成分析尺寸）。 */
+      const src = cal.calibSrc.map(p => [p[0] * aw, p[1] * ah]);
+      Hm = E.solveHomography(src, cal.calibDst);
+    } else {
+      // 影像邊界對應球道：x 0→左 gutter, x w→右 gutter；y 0→出手點, y h→箭頭列之後
+      Hm = E.solveHomography(
+        [[0, 0], [aw, 0], [aw, ah], [0, ah]],
+        [[0, 0], [cal.laneWidthIn, 0], [cal.laneWidthIn, cal.arrowDistanceIn * 1.6], [0, cal.arrowDistanceIn * 1.6]],
+      );
+    }
 
     const m = E.computeMetrics(track, Hm, {
       laneWidthIn: cal.laneWidthIn,
@@ -913,6 +943,123 @@ $('btnCoach').addEventListener('click', () => {
 });
 
 /* ============================================================
+ * 幾何校準（tap 4 點）
+ * ========================================================== */
+let calPts = [];          // 影像座標（已縮放到分析尺寸）
+let calImage = null;      // 保留一張參考圖（畫在 canvas 上讓使用者點）
+
+/** 開啟校準；calImage 為 ImageData 或 null（用手機即時畫面） */
+function openCalibration() {
+  calPts = [];
+  $('calModal').classList.add('on');
+  $('calStatus').textContent = '已選 0 / 4 點';
+  $('calApply').disabled = true;
+  drawCalCanvas();
+}
+
+/** drawCalCanvas：畫出參考圖 + 已選點 */
+function drawCalCanvas() {
+  const cv = $('calCanvas');
+  const x = cv.getContext('2d');
+  x.fillStyle = '#0e1728'; x.fillRect(0, 0, cv.width, cv.height);
+  if (calImage) {
+    x.putImageData(calImage, 0, 0);
+  } else {
+    x.fillStyle = '#8fa3c8'; x.font = '14px sans-serif';
+    x.fillText('（尚未擷取畫面，請用相機對準球道後點「開始校準」）', 20, 30);
+  }
+  // 已選點
+  const LABELS = ['① 近左', '② 近右', '③ 遠右', '④ 遠左'];
+  calPts.forEach((p, i) => {
+    x.fillStyle = '#22d3ee';
+    x.beginPath(); x.arc(p.u, p.v, 6, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke();
+    x.fillStyle = '#fff'; x.font = 'bold 12px sans-serif';
+    x.fillText(LABELS[i] || '', p.u + 10, p.v - 8);
+  });
+  // 連線
+  if (calPts.length >= 2) {
+    x.strokeStyle = 'rgba(34,211,238,.7)'; x.lineWidth = 2;
+    x.beginPath();
+    calPts.forEach((p, i) => i ? x.lineTo(p.u, p.v) : x.moveTo(p.u, p.v));
+    if (calPts.length === 4) x.closePath();
+    x.stroke();
+  }
+}
+
+/** 點選處理 */
+$('calCanvas').addEventListener('click', ev => {
+  if (calPts.length >= 4) return;
+  const cv = $('calCanvas');
+  const rect = cv.getBoundingClientRect();
+  // 顯示座標 → canvas 內部座標
+  const u = (ev.clientX - rect.left) / rect.width * cv.width;
+  const v = (ev.clientY - rect.top) / rect.height * cv.height;
+  calPts.push({ u, v });
+  $('calStatus').textContent = `已選 ${calPts.length} / 4 點`;
+  $('calApply').disabled = calPts.length !== 4;
+  drawCalCanvas();
+});
+$('calResetPts').addEventListener('click', () => { calPts = []; $('calStatus').textContent = '已選 0 / 4 點'; $('calApply').disabled = true; drawCalCanvas(); });
+$('calClose').addEventListener('click', () => $('calModal').classList.remove('on'));
+$('btnCalOpen').addEventListener('click', async () => {
+  // 用目前相機畫面當參考圖（若相機已開啟），否則請使用者先開始錄影
+  if (mediaStream && $('video').videoWidth) {
+    const v = $('video');
+    const cv = $('calCanvas');
+    const tmp = document.createElement('canvas');
+    tmp.width = cv.width; tmp.height = cv.height;
+    const tc = tmp.getContext('2d', { willReadFrequently: true });
+    tc.drawImage(v, 0, 0, cv.width, cv.height);
+    calImage = tc.getImageData(0, 0, cv.width, cv.height);
+  }
+  openCalibration();
+});
+$('calApply').addEventListener('click', () => {
+  if (calPts.length !== 4) return;
+  /* 四點對應：
+     ① 近端左 = (0, 0)              ② 近端右 = (laneWidth, 0)
+     ③ 遠端右 = (laneWidth, arrowDistance)   ④ 遠端左 = (0, arrowDistance)
+     這裡設定的 arrowDistance 是「影像中近端→遠端的距離」，
+     實務上以 foul line→箭頭列 (180") 為參考，並可讓使用者微調。 */
+  const W = cal.laneWidthIn;
+  const D = cal.arrowDistanceIn;
+  /* 正規化座標（0~1）：這樣不管原影片多大、縮圖多大都能套用。 */
+  const srcNorm = calPts.map(p => [p.u / 640, p.v / 480]);
+  const dst = [[0, 0], [W, 0], [W, D], [0, D]];
+  try {
+    /* 先用正規化座標算一份單應性（驗證不共線），实际套用時再乘上分析尺寸。 */
+    const probe = E.solveHomography(
+      srcNorm.map(p => [p[0] * 1000, p[1] * 1000]),
+      dst.map(p => [p[0] * 1000, p[1] * 1000]),
+    );
+    if (!probe || !probe.every(Number.isFinite)) throw new Error('四點可能共線');
+    cal.calibSrc = srcNorm;
+    cal.calibDst = dst;
+    cal.calibrated = true;
+    cal.homography = null;
+    localStorage.setItem('bt_cal', JSON.stringify(cal));
+    localStorage.setItem('bt_cal_at', new Date().toLocaleString('zh-TW'));
+    $('calModal').classList.remove('on');
+    toast('校準完成！之後量測會自動換算球道座標', 'good');
+    renderCalState();
+  } catch (e) {
+    toast('校準失敗：' + (e.message || e), 'bad');
+  }
+});
+function renderCalState() {
+  const box = $('calState');
+  if (!box) return;
+  if (cal.calibrated && cal.calibSrc) {
+    box.innerHTML = `<p class="hint good">✅ 已校準（4 點）<br>
+      <span style="font-size:12px;opacity:.8">最近一次校準：${localStorage.getItem('bt_cal_at') || '—'}</span></p>`;
+  } else {
+    box.innerHTML = `<p class="hint">尚未校準，目前使用標準規格假設（影像邊緣 = 球道邊緣）。<br>
+      <span style="font-size:12px;opacity:.8">不校準也能用，但板位會有誤差。</span></p>`;
+  }
+}
+
+/* ============================================================
  * 設定
  * ========================================================== */
 function loadCal() {
@@ -922,6 +1069,7 @@ function loadCal() {
   } catch {}
   $('calLaneWidth').value = cal.laneWidthIn;
   $('calArrowDist').value = cal.arrowDistanceIn;
+  renderCalState();
 }
 function saveCal() {
   cal.laneWidthIn = parseFloat($('calLaneWidth').value) || 41.5;
@@ -931,7 +1079,10 @@ function saveCal() {
 }
 ['calLaneWidth', 'calArrowDist'].forEach(id => $(id).addEventListener('change', saveCal));
 $('btnCalReset').addEventListener('click', () => {
-  $('calLaneWidth').value = 41.5; $('calArrowDist').value = 180; saveCal();
+  $('calLaneWidth').value = 41.5; $('calArrowDist').value = 180;
+  cal.calibrated = false; cal.homography = null; cal.calibSrc = null; cal.calibDst = null;
+  saveCal();
+  renderCalState();
 });
 
 /* ============================================================

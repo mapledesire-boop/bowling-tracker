@@ -1,0 +1,45 @@
+/* test-symmetry.mjs — 檢查指孔為正三角形（120° 對稱）時，旋轉估算會不會跳錯 */
+import { highPass, rotateCrop, estimateRotation } from './engine.js';
+
+function sad(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; }
+
+const S = 40;
+function make(cx, cy, ang, holes) {
+  const a = new Float32Array(S * S);
+  const c = Math.cos(ang), s = Math.sin(ang);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const dx = i - cx, dy = j - cy;
+    const rx = c * dx + s * dy, ry = -s * dx + c * dy;
+    for (const [hx, hy, hr] of holes) {
+      if (Math.hypot(rx - hx, ry - hy) < hr) a[j * S + i] = 220;
+    }
+  }
+  return { data: a, size: S };
+}
+
+/* 正三角形指孔：120° 旋轉後完全相同 → 對稱性歧義 */
+const equilateral = [[0, -7, 3.2], [6, 3.5, 3.2], [-6, 3.5, 3.2]];
+/* 不對稱指孔：一般真實打孔 */
+const asym = [[-5, -3, 2.8], [5, -4, 2.5], [0, 6, 2.2]];
+
+function run(holes, label) {
+  console.log(`\n=== ${label} ===`);
+  const base = make(20, 20, 0, holes);
+  let prev = base;
+  const angles = [];
+  for (let f = 1; f <= 40; f++) {
+    const cur = make(20, 20, f * 12 * Math.PI / 180, holes);
+    const a = estimateRotation(prev, cur, 8);
+    angles.push(a);
+    prev = cur;
+  }
+  const avg = angles.filter(a => a != null).reduce((s, x) => s + x, 0) / angles.filter(a => a != null).length;
+  const jumps = angles.filter((a, i) => i > 0 && a != null && angles[i - 1] != null && Math.abs(a - angles[i - 1]) > 50).length;
+  console.log(`  平均每幀角度: ${avg.toFixed(2)}°  (真值 12°)`);
+  console.log(`  跳變 >50° 的次數: ${jumps} / ${angles.length}`);
+  console.log(`  推算 rpm: ${(avg * 30 * 60 / 360).toFixed(1)} (真值 60)`);
+  console.log(`  前 8 幀: ${angles.slice(0, 8).map(a => a == null ? 'null' : a.toFixed(0)).join(', ')}`);
+}
+
+run(asym, '不對稱指孔（一般球）');
+run(equilateral, '正三角形指孔（120° 對稱 → 歧義測試）');
