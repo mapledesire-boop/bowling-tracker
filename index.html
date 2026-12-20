@@ -802,6 +802,14 @@ $('btnRecalBG').addEventListener('click', () => {
   $('liveHint').textContent = '重新建立背景中…（球請先離開畫面）';
 });
 
+/* debug hook：供自動化測試檢視即時分析狀態 */
+window.__btLive = {
+  get analyzer() { return liveAn; },
+  get on() { return liveOn; },
+  reset() { if (liveAn) liveAn.reset(); },
+  arm() { if (liveAn) liveAn.arm(); },
+};
+
 /* ============================================================
  * 影片分析
  * ========================================================== */
