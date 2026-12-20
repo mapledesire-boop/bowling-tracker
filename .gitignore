@@ -5,3 +5,9 @@ frames/
 
 # 測試影片：MP4 版已移除（無 H.264 解碼器的瀏覽器會解碼成全黑）
 test-video.mp4
+
+# Capacitor / Android 原生封裝
+node_modules/
+android/
+www/
+dist/
