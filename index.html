@@ -691,6 +691,8 @@ function startLive() {
     armFrames: 24,
   });
   liveAn.H = liveHomography(liveW, liveH);
+  /* 一定要 arm()，否则 analyzer 停在 idle 不會處理任何幀 */
+  liveAn.arm();
 
   $('liveHud').style.display = 'flex';
   $('liveBadge').style.display = 'block';
