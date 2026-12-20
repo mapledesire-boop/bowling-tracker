@@ -437,7 +437,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 /* cache-buster：確保瀏覽器不會拿到舊的 engine.js。
    Service Worker 舊版是 cache-first，會把舊程式留著；
    加上版本參數後，即使 SW 還在，新舊程式也不會混用。 */
-import * as E from './engine.js?v=5';
+import * as E from './engine.js?v=6';
 
 /* ============================================================
  * Firebase
@@ -737,7 +737,7 @@ function stopRecording() {
 /* ============================================================
  * 即時量測：邊拍邊算
  * ========================================================== */
-import * as L from './live.js?v=3';
+import * as L from './live.js?v=4';
 
 /** 建立（或重建）即時分析器的單應性矩陣 */
 function liveHomography(aw, ah) {
