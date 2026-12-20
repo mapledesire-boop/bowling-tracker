@@ -17,7 +17,7 @@
  *    結果跟 engine 的行為不一致（誤差曲線形狀不同），
  *    真值 12°/幀會被判成 0°。複製品是最難 debug 的 bug 來源。
  */
-import { rotateCrop, highPass, ballMask, applyBallMask } from './engine.js?v=7';
+import { rotateCrop, highPass, ballMask, applyBallMask } from './engine.js?v=8';
 
 /* ============================================================
  * 即時旋轉估計
@@ -269,6 +269,8 @@ export class LiveAnalyzer {
       revRate: null, revTotal: 0,
       board: null, entryAngleDeg: null,
       path: this.laneTrack.slice(),
+      /* 影像座標的軌跡（u,v 為分析尺寸的像素），供直接疊在相機畫面上 */
+      imgTrack: this.track.map(p => ({ u: p.u, v: p.v })),
       samples: this.track.length,
     };
     if (det && this.H) {

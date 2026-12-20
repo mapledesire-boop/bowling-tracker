@@ -510,7 +510,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
 /* cache-buster：確保瀏覽器不會拿到舊的 engine.js。
    Service Worker 舊版是 cache-first，會把舊程式留著；
    加上版本參數後，即使 SW 還在，新舊程式也不會混用。 */
-import * as E from './engine.js?v=7';
+import * as E from './engine.js?v=8';
 
 /* ============================================================
  * Firebase
@@ -817,7 +817,7 @@ function stopRecording() {
 /* ============================================================
  * 即時量測：邊拍邊算
  * ========================================================== */
-import * as L from './live.js?v=7';
+import * as L from './live.js?v=8';
 
 /** 建立（或重建）即時分析器的單應性矩陣 */
 function liveHomography(aw, ah) {  if (cal.calibrated && cal.calibSrc && cal.calibDst) {
@@ -986,6 +986,9 @@ function stopLive() {
   $('liveLane').style.display = 'none';
   $('scoreboard').style.display = 'none';
   $('btnRecalBG').style.display = 'none';
+  /* 清掉畫面上的追蹤軌跡 */
+  const ov = $('overlay');
+  if (ov) { const ox = ov.getContext('2d'); ox.clearRect(0, 0, ov.width, ov.height); }
   $('liveHint').textContent = '';
   liveAn = null;
 }
@@ -1175,6 +1178,95 @@ function updateLiveHUD(out) {
       w: $('liveLane').width, h: $('liveLane').height,
       laneWidthIn: cal.laneWidthIn, arrowDistanceIn: cal.arrowDistanceIn,
     });
+  }
+
+  /* ---- 直接疊在相機畫面上的追蹤軌跡（參考軟體的做法） ---- */
+  drawVideoOverlay(out);
+}
+
+/**
+ * drawVideoOverlay：把球的軌跡直接畫在相機預覽上。
+ * - 軌跡線（漸層色，越新越亮）
+ * - 目前球的位置（高亮圓 + 外圈）
+ * - 已量測到的板位標記
+ * 座標是分析尺寸（liveW × liveH），畫布用 CSS 尺寸，故需換算比例。
+ */
+function drawVideoOverlay(out) {
+  const cv = $('overlay');
+  if (!cv) return;
+  const wrap = $('vidWrap');
+  const rect = wrap.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(1, Math.round(rect.width * dpr));
+  const ch = Math.max(1, Math.round(rect.height * dpr));
+  if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+  const x = cv.getContext('2d');
+  x.clearRect(0, 0, cw, ch);
+  if (!liveW || !liveH) return;
+
+  const path = out.imgTrack || [];
+  const det = out.det;
+  /* 影片是 object-fit: cover，會裁邊 → 先算出 cover 後的繪製矩形 */
+  const vr = (liveW / liveH), cr = (cw / ch);
+  let sx, sy, sw, sh;
+  if (cr > vr) { sh = ch; sw = ch * vr; sx = (cw - sw) / 2; sy = 0; }
+  else { sw = cw; sh = cw / vr; sx = 0; sy = (ch - sh) / 2; }
+  const PX = (u) => sx + (u / liveW) * sw;
+  const PY = (v) => sy + (v / liveH) * sh;
+
+  /* 軌跡線（影像座標，直接疊在畫面上） */
+  if (path.length >= 2) {
+    x.lineWidth = Math.max(2, cw / 240);
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    for (let i = 1; i < path.length; i++) {
+      const a = i / path.length;   // 越早越淡
+      x.strokeStyle = `rgba(34,211,238,${(0.15 + a * 0.75).toFixed(3)})`;
+      x.beginPath();
+      x.moveTo(PX(path[i - 1].u), PY(path[i - 1].v));
+      x.lineTo(PX(path[i].u), PY(path[i].v));
+      x.stroke();
+    }
+  }
+
+  /* 折返點標記：用影像座標的軌跡找出最接近折返距離的那一點 */
+  if (out.breakpoint && out.breakpoint.distanceIn != null && path.length) {
+    let bi = 0, bd = 1e9;
+    for (let i = 0; i < path.length; i++) {
+      const p = out.path?.[i];
+      if (!p) continue;
+      const d = Math.abs(p.y - out.breakpoint.distanceIn);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    const bp = path[bi];
+    if (bp) {
+      const bx = PX(bp.u), by = PY(bp.v);
+      x.strokeStyle = '#fbbf24'; x.lineWidth = Math.max(2, cw / 200);
+      x.beginPath(); x.arc(bx, by, Math.max(6, cw / 45), 0, Math.PI * 2); x.stroke();
+      x.fillStyle = '#fbbf24'; x.font = `bold ${Math.max(10, cw / 40)}px sans-serif`;
+      x.fillText('折返', bx + 8, by - 8);
+    }
+  }
+
+  /* 目前的球 */
+  if (det) {
+    const bx = PX(det.cx), by = PY(det.cy);
+    const r = Math.max(5, (det.radius / liveW) * sw);
+    /* 外圈：光暈 */
+    x.fillStyle = 'rgba(34,211,238,.22)';
+    x.beginPath(); x.arc(bx, by, r * 2.1, 0, Math.PI * 2); x.fill();
+    /* 球本體 */
+    x.fillStyle = '#22d3ee';
+    x.beginPath(); x.arc(bx, by, r, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = Math.max(1.5, cw / 300);
+    x.beginPath(); x.arc(bx, by, r, 0, Math.PI * 2); x.stroke();
+    /* 十字準星 */
+    x.strokeStyle = 'rgba(255,255,255,.65)'; x.lineWidth = Math.max(1, cw / 400);
+    x.beginPath();
+    x.moveTo(bx - r * 2.6, by); x.lineTo(bx - r * 1.3, by);
+    x.moveTo(bx + r * 1.3, by); x.lineTo(bx + r * 2.6, by);
+    x.moveTo(bx, by - r * 2.6); x.lineTo(bx, by - r * 1.3);
+    x.moveTo(bx, by + r * 1.3); x.lineTo(bx, by + r * 2.6);
+    x.stroke();
   }
 }
 

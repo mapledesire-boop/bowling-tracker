@@ -11,8 +11,8 @@
  * → 全部計算都在手機上完成，不經任何伺服器。
  */
 
-import * as E from './engine.js?v=7';
-import { LiveAnalyzer } from './live.js?v=7';
+import * as E from './engine.js?v=8';
+import { LiveAnalyzer } from './live.js?v=8';
 
 let an = null;
 let H = null;
