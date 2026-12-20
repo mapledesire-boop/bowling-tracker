@@ -140,6 +140,7 @@ export class LiveAnalyzer {
     this.prevCx = 0;
     this.prevCy = 0;
     this._window = [];
+    this._lastT = null;
   }
 
   /** 開始準備階段（收集背景幀） */
@@ -153,6 +154,16 @@ export class LiveAnalyzer {
    * 回傳 {phase, progress, det, ...} 供 UI 更新。
    */
   push(gray, t, engine) {
+    /* 去重：requestAnimationFrame 是 60fps，但相機可能只有 30fps。
+       如果不檢查時間戳，同一張畫面會被算兩次：
+         - 旋轉量測：重複幀會產生 0° 的 delta，把平均轉速拉低
+         - 球速：微分速度會被除以兩倍的時間間隔
+       所以時間戳沒有前進就直接跳過這幀。 */
+    if (this._lastT != null && t <= this._lastT) {
+      return { phase: this.phase, skipped: true };
+    }
+    this._lastT = t;
+
     if (this.phase === 'arming') {
       this._arm.push(gray);
       if (this._arm.length >= this.armFrames) {
@@ -244,7 +255,13 @@ export class LiveAnalyzer {
       samples: this.track.length,
     };
     if (det && this.H) {
-      out.board = engine2Board(this.laneTrack[this.laneTrack.length - 1]?.x, this.laneWidthIn);
+      const lastLane = this.laneTrack[this.laneTrack.length - 1];
+      out.board = engine2Board(lastLane?.x, this.laneWidthIn);
+    } else if (this.H) {
+      /* 球離開畫面後（det = null），保留最後一次量到的板位，
+         不要讓 HUD 突然變成「—」。 */
+      const lastLane = this.laneTrack[this.laneTrack.length - 1];
+      out.board = engine2Board(lastLane?.x, this.laneWidthIn);
     }
     /* 即時球速：用最近 5 個取樣點的微分速度 */
     const sp = this._instantSpeed();

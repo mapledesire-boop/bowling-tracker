@@ -161,9 +161,38 @@ console.log('\n=== 測試 3：不對稱指孔 ===');
 }
 
 /* ---------------------------------------------------------
- * 測試 4：繪圖不拋錯
+ * 測試 4：重複幀去重（模擬 rAF 60fps vs 相機 30fps）
  * --------------------------------------------------------- */
-console.log('\n=== 測試 4：軌跡繪圖 ===');
+console.log('\n=== 測試 4：重複幀去重 ===');
+{
+  const src = buildFrames(asymHoles);
+  const an = new LiveAnalyzer({ width: W, height: H, armFrames: 24 });
+  an.arm();
+  an.H = homography();
+
+  /* 模擬瀏覽器：requestAnimationFrame 以 60fps 執行，
+     但影片只有 30fps → 每 2 個呼叫其實是同一張畫面。 */
+  const deltas = [];
+  for (let f = 0; f < FRAMES; f++) {
+    const t = f / FPS;
+    /* 同一幀送兩次（第二次的時間戳也相同） */
+    for (let rep = 0; rep < 2; rep++) {
+      const out = an.push(src[f], t, E);
+      if (out && out.revDelta != null) deltas.push(out.revDelta);
+    }
+  }
+  const avg = deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0;
+  ok(deltas.length <= FRAMES, `重複幀被跳過（樣本 ${deltas.length} / ${FRAMES}）`);
+  ok(avg > 6 && avg < 20, `平均每幀角度 ${avg.toFixed(2)}°（真值 12°，不應被重複幀拉低）`);
+
+  const fin = an.finalize(E);
+  if (fin) ok(fin.revRate > 40 && fin.revRate < 80, `最終轉速 ${fin.revRate} rpm（真值 60）`);
+}
+
+/* ---------------------------------------------------------
+ * 測試 5：繪圖不拋錯
+ * --------------------------------------------------------- */
+console.log('\n=== 測試 5：軌跡繪圖 ===');
 {
   const ctx = {
     canvas: { width: 380, height: 460 },
@@ -187,9 +216,9 @@ console.log('\n=== 測試 4：軌跡繪圖 ===');
 }
 
 /* ---------------------------------------------------------
- * 測試 5：estimateRotationLive 基本行為
+ * 測試 6：estimateRotationLive 基本行為
  * --------------------------------------------------------- */
-console.log('\n=== 測試 5：estimateRotationLive 單元行為 ===');
+console.log('\n=== 測試 6：estimateRotationLive 單元行為 ===');
 {
   const S = 24;
   const crop = (ang) => {
