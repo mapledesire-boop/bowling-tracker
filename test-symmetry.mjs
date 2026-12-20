@@ -1,5 +1,5 @@
 /* test-symmetry.mjs — 檢查指孔為正三角形（120° 對稱）時，旋轉估算會不會跳錯 */
-import { highPass, rotateCrop, estimateRotation } from './engine.js';
+import { highPass, rotateCrop, estimateRotation, estimateRotationSeries } from './engine.js';
 
 function sad(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; }
 
@@ -25,20 +25,22 @@ const asym = [[-5, -3, 2.8], [5, -4, 2.5], [0, 6, 2.2]];
 function run(holes, label) {
   console.log(`\n=== ${label} ===`);
   const base = make(20, 20, 0, holes);
-  let prev = base;
-  const angles = [];
+  const crops = [base];
+  const times = [0];
   for (let f = 1; f <= 40; f++) {
-    const cur = make(20, 20, f * 12 * Math.PI / 180, holes);
-    const a = estimateRotation(prev, cur, 8);
-    angles.push(a);
-    prev = cur;
+    crops.push(make(20, 20, f * 12 * Math.PI / 180, holes));
+    times.push(f / 30);
   }
-  const avg = angles.filter(a => a != null).reduce((s, x) => s + x, 0) / angles.filter(a => a != null).length;
-  const jumps = angles.filter((a, i) => i > 0 && a != null && angles[i - 1] != null && Math.abs(a - angles[i - 1]) > 50).length;
+  const series = estimateRotationSeries(crops, times, 8);
+  const deltas = series.map(x => x.delta);
+  const kept = deltas.length ? deltas.length : 0;
+  const avg = kept ? deltas.reduce((s, x) => s + x, 0) / kept : 0;
+  const jumps = deltas.filter((a, i) => i > 0 && Math.abs(a - deltas[i - 1]) > 50).length;
+  console.log(`  過濾後樣本: ${kept} 組`);
   console.log(`  平均每幀角度: ${avg.toFixed(2)}°  (真值 12°)`);
-  console.log(`  跳變 >50° 的次數: ${jumps} / ${angles.length}`);
+  console.log(`  跳變 >50° 的次數: ${jumps} / ${deltas.length}`);
   console.log(`  推算 rpm: ${(avg * 30 * 60 / 360).toFixed(1)} (真值 60)`);
-  console.log(`  前 8 幀: ${angles.slice(0, 8).map(a => a == null ? 'null' : a.toFixed(0)).join(', ')}`);
+  console.log(`  前 8 幀: ${deltas.slice(0, 8).map(a => a == null ? 'null' : a.toFixed(0)).join(', ')}`);
 }
 
 run(asym, '不對稱指孔（一般球）');

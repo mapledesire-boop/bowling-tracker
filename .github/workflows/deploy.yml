@@ -30,6 +30,16 @@ jobs:
         run: |
           set -euo pipefail
           node test-engine.mjs
+          node test-symmetry.mjs
+
+      - name: 產生測試影格並跑端對端驗證
+        run: |
+          set -euo pipefail
+          # 端對端驗證需要合成影片的每一幀。
+          # CI 沒有 frames/（已被 .gitignore 排除），所以現場產生。
+          python3 make-testvideo.py
+          apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null
+          node e2e-test.mjs
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

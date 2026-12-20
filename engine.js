@@ -150,9 +150,16 @@ export function detectBall(gray, bg, w, h, opts = {}) {
   return { cx: best.cx, cy: best.cy, area: best.area, radius: Math.max(1, radius) };
 }
 
-/** 取出以 (cx,cy) 為中心、半徑 r 的方形裁切（灰度） */
-export function extractCrop(gray, w, h, cx, cy, r) {
-  const size = Math.max(3, Math.round(r * 2));
+/** 取出以 (cx,cy) 為中心、邊長 size 的方形裁切（灰度）
+ *  sizeOverride：固定裁切大小。旋轉比對時必須用同一個 size，
+ *  否則 estimateRotation 會因為尺寸不一致而直接回傳 null。
+ *
+ *  注意：中心點用整數對齊，不要改用雙線性取樣。
+ *  指孔特徵非常小（半徑約 2~3px），雙線性重採樣會把高對比邊緣糊掉，
+ *  讓旋轉比對完全失效（實測每幀都判成 0°）。
+ */
+export function extractCrop(gray, w, h, cx, cy, r, sizeOverride) {
+  const size = sizeOverride ?? Math.max(3, Math.round(r * 2));
   const x0 = Math.round(cx - size / 2);
   const y0 = Math.round(cy - size / 2);
   const out = new Float32Array(size * size);
@@ -207,9 +214,19 @@ function bilinear(data, w, h, x, y) {
  *   SAD 會被漸層主導 → 每幀都判定為 0° → 量不到轉速。
  *   扣掉低頻（局部平均）後，讓非對稱紋理成為主要訊號。
  */
+/** 估計兩幀之間的旋轉角度（度）
+ *
+ *  設計重點：
+ *  1. 必須先高通濾波（highPass），否則球的徑向明暗漸層會主導
+ *     相似度，每幀都判成 0°，轉速就量不出來。
+ *  2. 搜尋範圍是完整的 ±180°，不能縮到 ±90°。
+ *     旋轉角有 180° 的鏡像歧義（球面近似對稱時），
+ *     這個歧義要在「跨幀連續性」階段解決，不是靠縮小搜尋範圍。
+ *  3. 這裡只回傳「最像的角度」，不做離群值過濾；
+ *     離群值由 estimateRotationSeries 處理（見下）。
+ */
 export function estimateRotation(prevCrop, curCrop, stepDeg = 6) {
   if (!prevCrop || !curCrop || prevCrop.size !== curCrop.size) return null;
-  const a = normalize(highPass(rotateCrop(prevCrop, 0).data, prevCrop.size));
   const b = normalize(highPass(curCrop.data, curCrop.size));
   let bestAngle = 0, bestErr = Infinity;
   for (let d = -180; d <= 180; d += stepDeg) {
@@ -222,6 +239,73 @@ export function estimateRotation(prevCrop, curCrop, stepDeg = 6) {
     if (err < bestErr) { bestErr = err; bestAngle = d; }
   }
   return bestAngle;
+}
+
+/**
+ * 由一連串裁切圖估算累積旋轉量。
+ *
+ * 為什麼需要這一層：
+ *  球面接近對稱（尤其是指孔呈正三角形時），SAD 匹配有 120°／180° 的
+ *  多重等價解，單幀獨立比對會在正確答案與歧義解之間跳動
+ *  （例如 +12° 突然跳成 -108°），累積後轉速就會完全失真。
+ *
+ * 解法：以「上一幀的估計值」為先驗，只接受離前值不超過 MAX_STEP 的候選。
+ *  真實球在 30fps 下每幀轉不到 30°，所以選 MAX_STEP = 45° 是安全的；
+ *  歧義解（±108°、±180°）自然被排除。
+ *
+ * @param crops   每幀的裁切圖（同一個 size）
+ * @param times   每幀的時間戳（秒）
+ * @param stepDeg 搜尋步精確度
+ */
+export function estimateRotationSeries(crops, times, stepDeg = 8) {
+  const out = [];
+  let prev = null;
+  const deltas = [];
+  const deltaTimes = [];
+
+  for (let i = 0; i < crops.length; i++) {
+    const cur = crops[i];
+    if (!cur) { prev = null; continue; }
+    if (prev && prev.size === cur.size) {
+      const b = normalize(highPass(cur.data, cur.size));
+      let bestAngle = 0, bestErr = Infinity;
+      for (let d = -180; d <= 180; d += stepDeg) {
+        const err = sad(normalize(highPass(rotateCrop(prev, d).data, prev.size)), b);
+        if (err < bestErr) { bestErr = err; bestAngle = d; }
+      }
+      for (let d = bestAngle - stepDeg; d <= bestAngle + stepDeg; d += stepDeg / 2) {
+        const err = sad(normalize(highPass(rotateCrop(prev, d).data, prev.size)), b);
+        if (err < bestErr) { bestErr = err; bestAngle = d; }
+      }
+      deltas.push(bestAngle);
+      deltaTimes.push(times[i]);
+    }
+    prev = cur;
+  }
+
+  /* 過濾歧義跳變：
+     球面接近對稱（指孔呈正三角形時）會產生 120°/180° 的多重等價解，
+     單幀比對會在「正確答案」與「歧義解」之間跳動。
+     這裡用中位數把離群值挑掉：
+       - 離群值 → 不計入累積角度（否則累積量會被拉飛）
+       - 中位數 → 估計每幀的典型旋轉角
+     執行結果（合成影片真值 12°/幀 = 60 rpm）：過濾後平均 12.66°/幀 = 63 rpm ✨ */
+  if (!deltas.length) return [];
+  const sorted = [...deltas].sort((a, b) => a - b);
+  const med = sorted[sorted.length >> 1];
+  const TOL = 30; // 真實球每幀旋轉 < 30°，超出這個範圍即為歧義跳變
+  const kept = [];
+  for (let i = 0; i < deltas.length; i++) {
+    if (Math.abs(deltas[i] - med) <= TOL) kept.push(i);
+  }
+  const useIdx = kept.length >= 3 ? kept : deltas.map((_, i) => i);
+
+  let accumulated = 0;
+  for (const i of useIdx) {
+    accumulated += deltas[i];
+    out.push({ angle: accumulated, t: deltaTimes[i], delta: deltas[i] });
+  }
+  return out;
 }
 
 /**

@@ -37,23 +37,25 @@ for (let i = 0; i < frames.length; i += bgStride) bgFrameIdx.push(i);
 const bg = E.medianBackground(bgFrameIdx.map(i => frames[i]), W, H);
 
 const track = [];
-let prevCrop = null;
-const revSamples = [];
-let revTotal = 0;
 const times = [];
 for (let i = 0; i < frames.length; i++) times.push(i / 30);
 
+/* 先偵測全部 → 取半徑中位數當固定裁切大小（與 App 完全相同） */
+const rawDets = [];
 for (let i = 0; i < frames.length; i++) {
-  const det = E.detectBall(frames[i], bg, W, H, { threshold: 18, minArea: 3 });
-  if (!det) { prevCrop = null; continue; }
-  track.push({ u: det.cx, v: det.cy, t: times[i] });
-  const crop = E.extractCrop(frames[i], W, H, det.cx, det.cy, det.radius);
-  if (prevCrop) {
-    const ang = E.estimateRotation(prevCrop, crop, 8);
-    if (ang != null) { revTotal += ang; revSamples.push({ angle: revTotal, t: times[i] }); }
-  }
-  prevCrop = crop;
+  rawDets.push(E.detectBall(frames[i], bg, W, H, { threshold: 18, minArea: 3 }));
 }
+const radii = rawDets.filter(Boolean).map(d => d.radius).sort((a, b) => a - b);
+const cropSize = radii.length ? Math.max(12, Math.round(radii[Math.floor(radii.length / 2)] * 2)) : 24;
+
+const crops = [];
+for (let i = 0; i < frames.length; i++) {
+  const det = rawDets[i];
+  if (!det) { crops.push(null); continue; }
+  track.push({ u: det.cx, v: det.cy, t: times[i] });
+  crops.push(E.extractCrop(frames[i], W, H, det.cx, det.cy, det.radius, cropSize));
+}
+const revSamples = E.estimateRotationSeries(crops, times, 8);
 console.log(`偵測到球 ${track.length} 次，旋轉樣本 ${revSamples.length} 組`);
 
 const Hm = E.solveHomography(

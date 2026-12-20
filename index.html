@@ -648,7 +648,10 @@ async function analyseVideoFile(file) {
       const id = cx.getImageData(0, 0, aw, ah);
       if (i === 0) calRefFrame = id;   // 保留第一幀供校準使用
       frames.push(E.toGray(id));
-      times.push(t);
+      /* 時間戳用「實際 seek 到的位置」，不是理論值 i*step。
+         變動frame rate（B-frame / VFR）的影片裡，理論值會和實際畫面時間對不上，
+         導致球速與轉速被低估。這裡直接讀 vid.currentTime。 */
+      times.push(vid.currentTime);
       $('busyText').textContent = `抽幀分析中… ${Math.round((i + 1) / frameCount * 100)}%`;
       if (i % 6 === 0) await new Promise(r => setTimeout(r, 0)); // 讓 UI 有機會重繪
     }
@@ -665,26 +668,33 @@ async function analyseVideoFile(file) {
     const bgStride = Math.max(1, Math.floor(frames.length / 15));
     for (let i = 0; i < frames.length; i += bgStride) bgFrameIdx.push(i);
     const bg = E.medianBackground(bgFrameIdx.map(i => frames[i]), aw, ah);
-    const track = [];
-    let prevCrop = null;
-    const revSamples = [];
-    let revTotal = 0;
 
+    /* 先偵測每一幀的球，收集半徑 → 取中位數當固定裁切大小。
+       為什麼要固定：球的半徑會因編碼雜訊在 11~13px 間跳動，
+       若每幀各自裁切，尺寸不一致會讓旋轉比對直接失效（回傳 null）。
+       裁切大小取半徑中位數 × 2 ≈ 24px，足以包含指孔特徵又不會帶入太多背景。 */
+    const rawDets = [];
     for (let i = 0; i < frames.length; i++) {
-      const det = E.detectBall(frames[i], bg, aw, ah, { threshold: 18, minArea: 3 });
-      if (!det) { prevCrop = null; continue; }
-      track.push({ u: det.cx, v: det.cy, t: times[i] });
-
-      const crop = E.extractCrop(frames[i], aw, ah, det.cx, det.cy, det.radius);
-      if (prevCrop) {
-        const ang = E.estimateRotation(prevCrop, crop, 8);
-        if (ang != null) {
-          revTotal += ang;
-          revSamples.push({ angle: revTotal, t: times[i] });
-        }
-      }
-      prevCrop = crop;
+      rawDets.push(E.detectBall(frames[i], bg, aw, ah, { threshold: 18, minArea: 3 }));
     }
+    const radii = rawDets.filter(Boolean).map(d => d.radius).sort((a, b) => a - b);
+    const cropSize = radii.length
+      ? Math.max(12, Math.round(radii[Math.floor(radii.length / 2)] * 2))
+      : 24;
+
+    const track = [];
+    const crops = [];
+    for (let i = 0; i < frames.length; i++) {
+      const det = rawDets[i];
+      if (!det) { crops.push(null); continue; }
+      track.push({ u: det.cx, v: det.cy, t: times[i] });
+      crops.push(E.extractCrop(frames[i], aw, ah, det.cx, det.cy, det.radius, cropSize));
+    }
+
+    /* 旋轉量測：用跨幀連續性的估算法，避免球面對稱造成的歧義跳變。
+       （球面對稱時單幀匹配會在 +12° / -108° / +180° 之間跳動，
+        累積後轉速會變成負數或幾百 rpm） */
+    const revSamples = E.estimateRotationSeries(crops, times, 8);
 
     if (track.length < 6) {
       throw new Error('無法在影片中找到球。請確認：相機固定、球全程可見、光線充足。');
