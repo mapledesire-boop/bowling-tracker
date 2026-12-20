@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="球速分析">
+<title>球速分析 — 保齡球投球記錄</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{
+  --bg:#0b1220; --bg2:#131c2e; --card:#182338; --card2:#1f2c45;
+  --line:#2a3a5c; --text:#e8eefc; --muted:#8fa3c8;
+  --accent:#4f8cff; --accent2:#22d3ee; --good:#34d399; --warn:#fbbf24; --bad:#f87171;
+  --safeT:env(safe-area-inset-top,0px); --safeB:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
+  font-size:16px; line-height:1.5; overflow-x:hidden;
+  padding-top:var(--safeT); padding-bottom:var(--safeB);
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;font-size:inherit;cursor:pointer;border:none;color:inherit}
+input,select,textarea{font-family:inherit;font-size:16px}
+
+/* ---------- 版面 ---------- */
+.wrap{max-width:520px;margin:0 auto;padding:0 14px 90px}
+header{position:sticky;top:0;z-index:50;background:rgba(11,18,32,.92);backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.3px;flex:1}
+header .badge{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--card2);color:var(--muted);border:1px solid var(--line)}
+.dbadge{background:rgba(52,211,153,.15);color:var(--good);border-color:rgba(52,211,153,.4)}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--card2);border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--muted);cursor:pointer;flex-shrink:0}
+
+/* 分頁 */
+.tabs{display:flex;gap:6px;padding:12px 14px 4px;max-width:520px;margin:0 auto;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex-shrink:0;padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);
+  color:var(--muted);font-size:14px;font-weight:600;transition:.15s}
+.tab.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#06101f;border-color:transparent}
+.view{display:none;animation:fade .22s ease}
+.view.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ---------- 元件 ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+.card h2{font-size:15px;margin:0 0 12px;font-weight:700;display:flex;align-items:center;gap:7px}
+.hint{font-size:13px;color:var(--muted);line-height:1.65;margin:8px 0 0}
+.hint.warn{color:var(--warn)}
+.hint.bad{color:var(--bad)}
+.hint.good{color:var(--good)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:12px 18px;border-radius:12px;
+  background:var(--card2);border:1px solid var(--line);font-weight:700;font-size:15px;transition:.15s;
+  min-height:46px;width:100%}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#06101f;border-color:transparent}
+.btn.danger{background:rgba(248,113,113,.15);border-color:rgba(248,113,113,.4);color:var(--bad)}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.45;pointer-events:none}
+.btn.sm{width:auto;padding:8px 13px;font-size:13px;min-height:36px;border-radius:10px}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+label.fld{display:block;margin-bottom:12px}
+label.fld span{display:block;font-size:13px;color:var(--muted);margin-bottom:5px;font-weight:600}
+input[type=text],input[type=number],select,textarea{width:100%;padding:11px 13px;border-radius:11px;
+  background:var(--bg2);border:1px solid var(--line);color:var(--text);min-height:46px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{padding:7px 12px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);
+  font-size:13px;color:var(--muted);font-weight:600}
+.chip.on{background:rgba(79,140,255,.16);border-color:var(--accent);color:var(--text)}
+.chip .x{opacity:.6;margin-left:4px}
+
+/* ---------- 量測結果 ---------- */
+.metric-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.metric{background:var(--bg2);border:1px solid var(--line);border-radius:13px;padding:13px;text-align:center}
+.metric .v{font-size:27px;font-weight:800;letter-spacing:-.5px;line-height:1.15;
+  background:linear-gradient(135deg,#fff,#9dc4ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.metric .v small{font-size:13px;margin-left:2px;font-weight:700}
+.metric .k{font-size:12px;color:var(--muted);margin-top:3px;font-weight:600}
+.metric .sub{font-size:11px;color:var(--muted);margin-top:2px;opacity:.75}
+canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
+.stat-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.stat-row:last-child{border-bottom:none}
+.stat-row .k{color:var(--muted)}
+.stat-row .v{font-weight:700}
+
+/* ---------- 錄影 ---------- */
+.vid-wrap{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:3/4}
+.vid-wrap video{width:100%;height:100%;object-fit:cover;display:block}
+.vid-wrap canvas.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.rec-dot{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.6);padding:6px 11px;border-radius:999px;
+  font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;backdrop-filter:blur(6px)}
+.rec-dot i{width:9px;height:9px;border-radius:50%;background:var(--bad);display:block}
+.rec-dot.on i{animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+
+/* ---------- 列表 ---------- */
+.shot-item{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px}
+.shot-item .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:7px}
+.shot-item .dist{font-weight:700;font-size:15px}
+.shot-item .date{font-size:11px;color:var(--muted)}
+.shot-item .vals{display:flex;gap:13px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.shot-item .vals b{color:var(--text);font-weight:700}
+.empty{text-align:center;color:var(--muted);padding:36px 16px;font-size:14px}
+.empty .ico{font-size:40px;margin-bottom:10px;opacity:.5}
+
+/* ---------- 浮動錄影鍵 ---------- */
+.fab{position:fixed;right:16px;bottom:calc(20px + var(--safeB));z-index:60;width:62px;height:62px;border-radius:50%;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#06101f;font-size:25px;
+  display:flex;align-items:center;justify-content:center;box-shadow:0 8px 26px rgba(79,140,255,.42);
+  border:2px solid rgba(255,255,255,.14);font-weight:800}
+.fab:active{transform:scale(.93)}
+
+/* ---------- Modal ---------- */
+.modal{position:fixed;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;padding:16px;
+  background:rgba(5,9,18,.76);backdrop-filter:blur(6px)}
+.modal.on{display:flex}
+.modal-box{background:var(--card);border:1px solid var(--line);border-radius:18px;width:100%;max-width:460px;
+  max-height:88vh;overflow-y:auto;padding:18px}
+.modal-box h3{margin:0 0 14px;font-size:17px;font-weight:800}
+.modal-close{position:absolute;top:14px;right:16px;background:none;color:var(--muted);font-size:24px;line-height:1;padding:4px}
+
+/* 安裝提示 */
+.install-tip{position:fixed;left:14px;right:14px;bottom:calc(16px + var(--safeB));z-index:80;
+  background:var(--card);border:1px solid var(--accent);border-radius:14px;padding:13px 15px;
+  display:none;align-items:center;gap:11px;box-shadow:0 10px 32px rgba(0,0,0,.42)}
+.install-tip.on{display:flex}
+.install-tip .txt{flex:1;font-size:13px;line-height:1.5}
+.install-tip .txt b{display:block;font-size:14px;margin-bottom:2px}
+
+/* Toast */
+#toast{position:fixed;left:50%;bottom:calc(96px + var(--safeB));transform:translateX(-50%) translateY(14px);
+  background:var(--card2);border:1px solid var(--line);color:var(--text);padding:11px 18px;border-radius:12px;
+  font-size:14px;font-weight:600;z-index:3000;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.bad{border-color:var(--bad);color:#ffd7d7}
+#toast.good{border-color:var(--good);color:#c8f7e5}
+
+.spin{display:inline-block;width:15px;height:15px;border:2px solid rgba(255,255,255,.25);
+  border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.busy{text-align:center;padding:40px 20px;color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>球速分析</h1>
+  <span class="badge" id="connBadge">離線</span>
+  <div class="avatar" id="avatarBtn" title="登入">?</div>
+</header>
+
+<!-- 分頁 -->
+<div class="tabs">
+  <button class="tab active" data-view="vCapture">📹 量測</button>
+  <button class="tab" data-view="vRecords">📊 紀錄</button>
+  <button class="tab" data-view="vCoach">🎯 分析</button>
+  <button class="tab" data-view="vSettings">⚙️ 設定</button>
+</div>
+
+<div class="wrap">
+
+<!-- ===================== 量測 ===================== -->
+<div class="view active" id="vCapture">
+
+  <div class="card">
+    <h2>📹 錄影量測球速與轉速</h2>
+
+    <div class="vid-wrap" id="vidWrap" style="display:none">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas class="overlay" id="overlay"></canvas>
+      <div class="rec-dot" id="recDot"><i></i><span id="recTime">0.0s</span></div>
+    </div>
+
+    <div id="captureIdle">
+      <p class="hint" style="margin:0 0 14px">
+        把手機架在<b>球道側邊</b>，鏡頭對準整條球道，從側面拍攝投球全程。<br>
+        建議：<b>固定機位</b>、<b>不縮放</b>、<b>60fps</b>（若支援）、全程可見球。
+      </p>
+      <button class="btn primary" id="btnStart">🎬 開始錄影量測</button>
+      <button class="btn ghost" id="btnUpload" style="margin-top:9px">📁 從影片檔分析</button>
+      <input type="file" id="fileInput" accept="video/*" style="display:none">
+    </div>
+
+    <div id="captureLive" style="display:none">
+      <div class="row" style="margin-bottom:9px">
+        <button class="btn primary" id="btnRec">● 開始投球</button>
+        <button class="btn danger" id="btnStop">■ 結束</button>
+      </div>
+      <p class="hint" id="hintRec">點「開始投球」後，等球出手，碰到瓶後按「結束」。</p>
+    </div>
+
+    <div id="captureBusy" style="display:none" class="busy">
+      <div class="spin"></div>
+      <div id="busyText" style="margin-top:12px">分析中…</div>
+    </div>
+  </div>
+
+  <!-- 結果 -->
+  <div class="card" id="resultCard" style="display:none">
+    <h2>📈 量測結果</h2>
+    <div class="metric-grid" style="margin-bottom:14px">
+      <div class="metric">
+        <div class="v" id="mSpeed">—<small>mph</small></div>
+        <div class="k">球速</div>
+        <div class="sub" id="mSpeedKph"></div>
+      </div>
+      <div class="metric">
+        <div class="v" id="mRev">—<small>rpm</small></div>
+        <div class="k">轉速</div>
+        <div class="sub" id="mRevSub"></div>
+      </div>
+      <div class="metric">
+        <div class="v" id="mBoard">—</div>
+        <div class="k">板位</div>
+        <div class="sub" id="mBoardSub"></div>
+      </div>
+      <div class="metric">
+        <div class="v" id="mAngle">—<small>°</small></div>
+        <div class="k">入射角</div>
+        <div class="sub">與球道夾角</div>
+      </div>
+    </div>
+
+    <canvas class="lane" id="laneCanvas" width="380" height="460"></canvas>
+    <div id="resultWarnings" style="margin-top:10px"></div>
+
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="btnSave">💾 儲存紀錄</button>
+      <button class="btn ghost" id="btnRedo">↻ 重測</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ===================== 紀錄 ===================== -->
+<div class="view" id="vRecords">
+  <div class="card">
+    <h2>📊 我的投球紀錄</h2>
+    <div id="recordsList"><div class="empty"><div class="ico">🎳</div>還沒有紀錄<br>去「量測」投一球吧</div></div>
+  </div>
+  <div class="card" id="statsCard" style="display:none">
+    <h2>📈 整體統計</h2>
+    <div id="statsBody"></div>
+  </div>
+</div>
+
+<!-- ===================== 分析 ===================== -->
+<div class="view" id="vCoach">
+  <div class="card">
+    <h2>🎯 線路分析</h2>
+    <p class="hint" style="margin-top:0">
+      選擇一個球種，對照你的紀錄分析出手線路、轉速與球速的關係。
+    </p>
+    <label class="fld"><span>球種</span><input type="text" id="coachBall" placeholder="例如：Brunswick Rhino"></label>
+    <button class="btn primary" id="btnCoach">🔍 分析</button>
+    <div id="coachOut" style="margin-top:14px"></div>
+  </div>
+</div>
+
+<!-- ===================== 設定 ===================== -->
+<div class="view" id="vSettings">
+  <div class="card">
+    <h2>⚙️ 球道校準</h2>
+    <p class="hint" style="margin-top:0">
+      為求球速與板位精準，需先做一次<b>幾何校準</b>：在影片中找出 4 個已知位置點
+      （例如 4 個箭頭），對應到真實球道座標。
+    </p>
+    <label class="fld"><span>球道寬度（英吋，標準 41.5）</span>
+      <input type="number" id="calLaneWidth" value="41.5" step="0.1"></label>
+    <label class="fld"><span> foul line → 箭頭列（英吋，標準 180 = 15 呎）</span>
+      <input type="number" id="calArrowDist" value="180" step="1"></label>
+    <button class="btn ghost" id="btnCalReset" style="margin-top:4px">重設為標準規格</button>
+  </div>
+
+  <div class="card">
+    <h2>👤 帳號</h2>
+    <div id="acctBox"></div>
+  </div>
+
+  <div class="card">
+    <h2>📦 安裝 App</h2>
+    <p class="hint" style="margin-top:0" id="installHint">
+      iPhone：Safari 開啟 → 分享 → 「加入主畫面」<br>
+      Android：Chrome 開啟 → 選單 → 「安裝應用程式」
+    </p>
+    <button class="btn" id="btnInstall" style="display:none">⬇️ 安裝到主畫面</button>
+  </div>
+</div>
+
+</div>
+
+<!-- 登入 Modal -->
+<div class="modal" id="signInModal">
+  <div class="modal-box" style="position:relative">
+    <button class="modal-close" id="signInClose">×</button>
+    <h3>登入以保存紀錄</h3>
+    <p class="hint" style="margin-top:0">用 Google 帳號登入，你的投球紀錄會同步到雲端，並可在其他裝置查看。</p>
+    <button class="btn primary" id="btnGoogle" style="margin-top:14px">🔵 使用 Google 登入</button>
+    <button class="btn ghost" id="btnSkip" style="margin-top:9px">先不登入（僅本機儲存）</button>
+  </div>
+</div>
+
+<button class="fab" id="fab">🎯</button>
+
+<div class="install-tip" id="installTip">
+  <div class="txt"><b>安裝到主畫面</b>像 App 一樣開啟，離線也能看紀錄</div>
+  <button class="btn sm primary" id="btnInstall2">安裝</button>
+  <button class="btn sm ghost" id="btnInstallX">✕</button>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getDatabase, ref, set, onValue, remove, get } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
+         signInWithCredential, setPersistence, browserLocalPersistence, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import * as E from './engine.js';
+
+/* ============================================================
+ * Firebase
+ * ========================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyCKmizSfVR7fJU4DnCkK51hxkxnCNsHg54",
+  authDomain: "bowling-team.firebaseapp.com",
+  databaseURL: "https://bowling-team-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "bowling-team",
+  storageBucket: "bowling-team.firebasestorage.app",
+  messagingSenderId: "469257467016",
+  appId: "1:469257467016:web:dd9f37953cf33ef4bf1b3d"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+const DB_REFS = {
+  shots: ref(db, 'bowlingShots'),
+  profiles: ref(db, 'bowlingProfiles'),
+};
+
+/* ============================================================
+ * 狀態
+ * ========================================================== */
+let authState = { user: null };
+let currentUser = null;
+let cal = { laneWidthIn: 41.5, arrowDistanceIn: 180 };
+let shots = [];          // 本機紀錄（登入時會與雲端合併）
+let lastResult = null;   // 最近一次量測
+let installEvt = null;
+let mediaRecorder = null, mediaStream = null, chunks = [];
+let recording = false, recStartAt = 0, recTimer = null;
+let analysing = false;
+
+/* ============================================================
+ * 小工具
+ * ========================================================== */
+const $ = id => document.getElementById(id);
+function toast(msg, kind = '') {
+  const t = $('toast');
+  t.textContent = msg; t.className = 'on ' + kind;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.className = '', 2600);
+}
+function fmtTime(ts) {
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ============================================================
+ * 分頁切換
+ * ========================================================== */
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    $(t.dataset.view).classList.add('active');
+  });
+});
+
+/* ============================================================
+ * 登入
+ * ========================================================== */
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|CriOS|Edg|Firefox|FxiOS/.test(navigator.userAgent);
+const isInApp = /Line\/|FBAN|FBAV|Instagram/.test(navigator.userAgent);
+const useRedirect = isIOS || (isSafari && !isInApp) || isInApp;
+
+async function doSignIn() {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    if (useRedirect) {
+      await signInWithRedirect(auth, googleProvider);
+    } else {
+      const cred = await signInWithPopup(auth, googleProvider);
+      await signInInWithCredentialSafe(cred);
+    }
+  } catch (e) {
+    console.error('sign-in error', e);
+    toast('登入失敗：' + (e?.message || e), 'bad');
+  }
+}
+async function signInWithCredentialSafe(cred) {
+  try {
+    await signInWithCredential(auth, GoogleAuthProvider.credential(cred.idToken || cred.accessToken));
+  } catch (e) { console.error(e); }
+}
+$('btnGoogle').addEventListener('click', doSignIn);
+$('btnSkip').addEventListener('click', () => { $('signInModal').classList.remove('on'); });
+$('signInClose').addEventListener('click', () => $('signInModal').classList.remove('on'));
+$('avatarBtn').addEventListener('click', () => {
+  if (currentUser) $('signInModal').classList.add('on');
+  else doSignIn();
+});
+
+onAuthStateChanged(auth, async user => {
+  authState.user = user;
+  currentUser = user;
+  if (user) {
+    $('avatarBtn').textContent = (user.displayName || user.email || '?').charAt(0).toUpperCase();
+    $('avatarBtn').title = user.displayName || user.email || '';
+    await loadCloud();
+    $('acctBox').innerHTML = `
+      <div class="stat-row"><span class="k">名稱</span><span class="v">${esc(user.displayName || '—')}</span></div>
+      <div class="stat-row"><span class="k">Email</span><span class="v" style="font-size:13px">${esc(user.email || '—')}</span></div>
+      <button class="btn danger sm" id="btnLogout" style="margin-top:12px">登出</button>`;
+    $('btnLogout').addEventListener('click', async () => { await signOut(auth); });
+    localStorage.setItem('btSeen', '1');
+  } else {
+    $('avatarBtn').textContent = '?';
+    $('acctBox').innerHTML = `<p class="hint" style="margin-top:0">尚未登入。紀錄只存在這台裝置。</p>
+      <button class="btn primary sm" id="btnLogin2" style="margin-top:10px">🔵 登入</button>`;
+    $('btnLogin2').addEventListener('click', doSignIn);
+  }
+  renderRecords();
+});
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ============================================================
+ * 紀錄儲存（本機 + 雲端）
+ * ========================================================== */
+const LS_KEY = 'bt_shots_v1';
+function loadLocal() {
+  try { shots = JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch { shots = []; }
+}
+function saveLocal() {
+  localStorage.setItem(LS_KEY, JSON.stringify(shots));
+}
+async function loadCloud() {
+  if (!currentUser) return;
+  try {
+    const snap = await get(DB_REFS.shots);
+    const raw = snap.val();
+    if (!raw) return;
+    const mine = raw[currentUser.uid] || {};
+    const ids = new Set(shots.map(s => s.id));
+    let added = 0;
+    Object.values(mine).forEach(s => { if (s && s.id && !ids.has(s.id)) { shots.push(s); added++; } });
+    if (added) { saveLocal(); renderRecords(); }
+  } catch (e) { console.error('loadCloud', e); }
+}
+async function saveShot(s) {
+  shots.unshift(s);
+  saveLocal();
+  renderRecords();
+  if (currentUser) {
+    try {
+      await set(ref(db, `bowlingShots/${currentUser.uid}/${s.id}`), s);
+      toast('已儲存並同步到雲端', 'good');
+    } catch (e) {
+      console.error('saveShot', e);
+      toast('已存本機，但雲端同步失敗（稍後會再試）', 'bad');
+    }
+  } else {
+    toast('已儲存到本機（登入可同步）', 'good');
+  }
+}
+async function deleteShot(s) {
+  shots = shots.filter(x => x.id !== s.id);
+  saveLocal(); renderRecords();
+  if (currentUser) {
+    try { await remove(ref(db, `bowlingShots/${currentUser.uid}/${s.id}`)); } catch (e) { console.error(e); }
+  }
+}
+
+/* ============================================================
+ * 錄影
+ * ========================================================== */
+$('btnStart').addEventListener('click', startCamera);
+$('btnUpload').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  if (f) analyseVideoFile(f);
+  e.target.value = '';
+});
+$('btnRec').addEventListener('click', startRecording);
+$('btnStop').addEventListener('click', stopRecording);
+$('fab').addEventListener('click', () => {
+  document.querySelector('.tab[data-view="vCapture"]').click();
+});
+
+async function startCamera() {
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } },
+      audio: false
+    });
+    const v = $('video');
+    v.srcObject = mediaStream;
+    await v.play();
+    $('captureIdle').style.display = 'none';
+    $('captureLive').style.display = 'block';
+    $('vidWrap').style.display = 'block';
+    $('btnStart').disabled = true;
+  } catch (e) {
+    console.error(e);
+    toast('無法開啟相機：' + (e?.message || e), 'bad');
+  }
+}
+
+function startRecording() {
+  if (!mediaStream) return;
+  chunks = [];
+  const opts = { mimeType: 'video/webm;codecs=vp9' };
+  let mime = 'video/webm;codecs=vp9';
+  if (!MediaRecorder.isTypeSupported(mime)) {
+    mime = 'video/webm;codecs=vp8';
+    if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
+  }
+  try { mediaRecorder = new MediaRecorder(mediaStream, { mimeType: mime }); }
+  catch { mediaRecorder = new MediaRecorder(mediaStream); }
+  mediaRecorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
+    analyseVideoFile(blob);
+  };
+  mediaRecorder.start();
+  recording = true;
+  recStartAt = performance.now();
+  $('recDot').classList.add('on');
+  $('btnRec').disabled = true;
+  $('hintRec').textContent = '錄影中…投完球後按「結束」。';
+  recTimer = setInterval(() => {
+    $('recTime').textContent = ((performance.now() - recStartAt) / 1000).toFixed(1) + 's';
+  }, 100);
+}
+function stopRecording() {
+  if (!mediaRecorder || !recording) return;
+  recording = false;
+  clearInterval(recTimer);
+  $('recDot').classList.remove('on');
+  $('btnRec').disabled = false;
+  $('hintRec').textContent = '點「開始投球」後，等球出手，碰到瓶後按「結束」。';
+  try { mediaRecorder.stop(); } catch (e) { console.error(e); }
+}
+
+/* ============================================================
+ * 影片分析
+ * ========================================================== */
+async function analyseVideoFile(file) {
+  if (analysing) return;
+  analysing = true;
+  $('captureIdle').style.display = 'none';
+  $('captureLive').style.display = 'none';
+  $('captureBusy').style.display = 'block';
+  $('busyText').textContent = '讀取影片…';
+
+  try {
+    const url = URL.createObjectURL(file);
+    const vid = document.createElement('video');
+    vid.src = url; vid.muted = true; vid.playsInline = true;
+    await new Promise((res, rej) => {
+      vid.onloadedmetadata = res;
+      vid.onerror = () => rej(new Error('影片無法讀取'));
+    });
+
+    const w = vid.videoWidth, h = vid.videoHeight;
+    if (!w || !h) throw new Error('影片尺寸異常');
+
+    $('busyText').textContent = '抽幀分析中…';
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const cx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const totalMs = Math.max(1, vid.duration * 1000);
+    const frameCount = Math.min(90, Math.max(20, Math.floor(totalMs / 40)));
+    const step = vid.duration / frameCount;
+
+    // 1) 抽幀
+    const frames = [];
+    const times = [];
+    for (let i = 0; i < frameCount; i++) {
+      const t = i * step;
+      await seekTo(vid, t);
+      cx.drawImage(vid, 0, 0, w, h);
+      const id = cx.getImageData(0, 0, w, h);
+      frames.push(E.toGray(id));
+      times.push(t);
+      $('busyText').textContent = `抽幀分析中… ${Math.round((i + 1) / frameCount * 100)}%`;
+      $('overlay').width = w; $('overlay').height = h;
+      const ocx = $('overlay').getContext('2d');
+      ocx.drawImage(vid, 0, 0);
+    }
+    URL.revokeObjectURL(url);
+
+    // 2) 背景 + 球追蹤
+    $('busyText').textContent = '偵測球的位置…';
+    const bg = E.medianBackground(frames, w, h);
+    const track = [];
+    let prevCrop = null;
+    const revSamples = [];
+    let revTotal = 0;
+
+    for (let i = 0; i < frames.length; i++) {
+      const det = E.detectBall(frames[i], bg, w, h, { threshold: 20, minArea: 4 });
+      if (!det) { prevCrop = null; continue; }
+      track.push({ u: det.cx, v: det.cy, t: times[i] });
+
+      const crop = E.extractCrop(frames[i], w, h, det.cx, det.cy, det.radius);
+      if (prevCrop) {
+        const ang = E.estimateRotation(prevCrop, crop, 8);
+        if (ang != null) {
+          revTotal += ang;
+          revSamples.push({ angle: revTotal, t: times[i] });
+        }
+      }
+      prevCrop = crop;
+    }
+
+    if (track.length < 6) {
+      throw new Error('無法在影片中找到球。請確認：相機固定、球全程可見、光線充足。');
+    }
+
+    // 3) 幾何校準
+    $('busyText').textContent = '換算球道座標…';
+    // 影像邊界對應球道：x 0→左 gutter, x w→右 gutter；y 0→出手點, y h→箭頭列之後
+    const Hm = E.solveHomography(
+      [[0, 0], [w, 0], [w, h], [0, h]],
+      [[0, 0], [cal.laneWidthIn, 0], [cal.laneWidthIn, cal.arrowDistanceIn * 1.6], [0, cal.arrowDistanceIn * 1.6]],
+    );
+
+    const m = E.computeMetrics(track, Hm, {
+      laneWidthIn: cal.laneWidthIn,
+      arrowDistanceIn: cal.arrowDistanceIn,
+      revSamples: revSamples.length >= 3 ? revSamples : [],
+    });
+    m.source = 'video';
+    m.recordedAt = Date.now();
+    lastResult = m;
+    showResult(m);
+  } catch (e) {
+    console.error(e);
+    toast(e.message || String(e), 'bad');
+    $('captureBusy').style.display = 'none';
+    $('captureIdle').style.display = 'block';
+    $('btnStart').disabled = false;
+  } finally {
+    analysing = false;
+  }
+}
+
+function seekTo(vid, t) {
+  return new Promise((res) => {
+    const done = () => { vid.removeEventListener('seeked', done); res(); };
+    vid.addEventListener('seeked', done);
+    vid.currentTime = Math.min(Math.max(0, t), Math.max(0, vid.duration - 0.01));
+  });
+}
+
+/* ============================================================
+ * 結果顯示
+ * ========================================================== */
+function showResult(m) {
+  $('captureBusy').style.display = 'none';
+  $('captureIdle').style.display = 'none';
+  $('captureLive').style.display = 'none';
+  $('resultCard').style.display = 'block';
+
+  $('mSpeed').innerHTML = (m.speedMph != null ? m.speedMph : '—') + '<small>mph</small>';
+  $('mSpeedKph').textContent = m.speedKph != null ? `${m.speedKph} km/h` : '';
+  $('mRev').innerHTML = (m.revRate != null ? m.revRate : '—') + '<small>rpm</small>';
+  $('mRevSub').textContent = m.revTotal != null ? `共 ${m.revTotal} 圈` : '';
+  $('mBoard').textContent = m.board != null ? m.board : '—';
+  $('mBoardSub').textContent = m.breakpoint ? `折返點 ${m.breakpoint.board} 板` : '';
+  $('mAngle').innerHTML = (m.entryAngleDeg != null ? m.entryAngleDeg : '—') + '<small>°</small>';
+
+  const warn = $('resultWarnings');
+  warn.innerHTML = (m.warnings || []).map(w => `<p class="hint warn">⚠️ ${esc(w)}</p>`).join('')
+    + (m.revRate == null ? '<p class="hint">💡 轉速需要球面有可辨識的紋理（多孔球或亮面打光）。若一直量不到，換個角度打光試試。</p>' : '');
+
+  drawLane(m);
+}
+
+function drawLane(m) {
+  const cv = $('laneCanvas');
+  const x = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  x.clearRect(0, 0, W, H);
+
+  const laneW = W - 60;
+  const ox = 30;
+  const boardW = laneW / 39;
+
+  // 球道
+  x.fillStyle = '#1c2b44'; x.fillRect(ox, 0, laneW, H);
+  // 板線
+  x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1;
+  for (let b = 0; b <= 39; b++) {
+    x.beginPath(); x.moveTo(ox + b * boardW, 0); x.lineTo(ox + b * boardW, H); x.stroke();
+  }
+  // gutter
+  x.fillStyle = '#0a121f'; x.fillRect(0, 0, ox, H); x.fillRect(ox + laneW, 0, W - ox - laneW, H);
+
+  // 箭頭列（在 y 比例位置）
+  const arrowY = H * (cal.arrowDistanceIn / (cal.arrowDistanceIn * 1.6)) * 0.62 + H * 0.06;
+  const ay = Math.min(H - 20, arrowY);
+  x.fillStyle = 'rgba(255,255,255,.5)';
+  for (const b of [5, 10, 15, 20, 25, 30, 35]) {
+    const cx = ox + b * boardW;
+    x.beginPath();
+    x.moveTo(cx - 4, ay - 8); x.lineTo(cx + 4, ay - 8); x.lineTo(cx, ay + 4); x.closePath(); x.fill();
+  }
+  // foul line
+  x.strokeStyle = 'rgba(248,113,113,.65)'; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(ox, H - 26); x.lineTo(ox + laneW, H - 26); x.stroke();
+  x.fillStyle = 'rgba(248,113,113,.8)'; x.font = '10px sans-serif';
+  x.fillText('Foul Line', ox + 3, H - 12);
+
+  // 軌跡
+  if (m.path && m.path.length > 1) {
+    const maxY = Math.max(...m.path.map(p => p.y));
+    const scaleY = (H - 40) / Math.max(1, maxY);
+    x.strokeStyle = '#22d3ee'; x.lineWidth = 2.5; x.lineJoin = 'round';
+    x.beginPath();
+    m.path.forEach((p, i) => {
+      const px = ox + (p.x / cal.laneWidthIn) * laneW;
+      const py = H - 30 - p.y * scaleY;
+      i ? x.lineTo(px, py) : x.moveTo(px, py);
+    });
+    x.stroke();
+
+    // 折返點
+    if (m.breakpoint) {
+      const bpx = ox + (m.breakpoint.xIn / cal.laneWidthIn) * laneW;
+      const bpy = H - 30 - m.breakpoint.distanceIn * scaleY;
+      x.fillStyle = '#fbbf24';
+      x.beginPath(); x.arc(bpx, bpy, 5, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#fbbf24'; x.font = 'bold 10px sans-serif';
+      x.fillText('折返', bpx + 7, bpy + 3);
+    }
+    // 箭頭列入口點
+    if (m.arrowXIn != null) {
+      const ax = ox + (m.arrowXIn / cal.laneWidthIn) * laneW;
+      x.strokeStyle = '#4f8cff'; x.lineWidth = 2;
+      x.beginPath(); x.arc(ax, ay, 6, 0, Math.PI * 2); x.stroke();
+    }
+  }
+}
+
+$('btnRedo').addEventListener('click', () => {
+  $('resultCard').style.display = 'none';
+  $('captureBusy').style.display = 'none';
+  if (mediaStream) { $('captureIdle').style.display = 'none'; $('captureLive').style.display = 'block'; }
+  else { $('captureIdle').style.display = 'block'; $('btnStart').disabled = false; }
+  lastResult = null;
+});
+
+$('btnSave').addEventListener('click', async () => {
+  if (!lastResult) return;
+  const s = {
+    id: uid(),
+    at: lastResult.recordedAt || Date.now(),
+    speedMph: lastResult.speedMph,
+    speedKph: lastResult.speedKph,
+    revRate: lastResult.revRate,
+    revTotal: lastResult.revTotal,
+    board: lastResult.board,
+    entryAngleDeg: lastResult.entryAngleDeg,
+    breakpoint: lastResult.breakpoint,
+    ball: $('coachBall').value.trim() || '',
+    uid: currentUser ? currentUser.uid : (localStorage.getItem('bt_local_uid') || (() => {
+      const u = 'local-' + uid(); localStorage.setItem('bt_local_uid', u); return u;
+    })()),
+  };
+  await saveShot(s);
+  toast('已儲存這次投球紀錄', 'good');
+  $('resultCard').style.display = 'none';
+  $('captureIdle').style.display = 'block';
+  $('btnStart').disabled = false;
+  lastResult = null;
+});
+
+/* ============================================================
+ * 紀錄列表 + 統計
+ * ========================================================== */
+function renderRecords() {
+  const box = $('recordsList');
+  if (!shots.length) {
+    box.innerHTML = `<div class="empty"><div class="ico">🎳</div>還沒有紀錄<br>去「量測」投一球吧</div>`;
+    $('statsCard').style.display = 'none';
+    return;
+  }
+  box.innerHTML = shots.map(s => `
+    <div class="shot-item" data-id="${s.id}">
+      <div class="top">
+        <span class="dist">${s.ball ? '🎳 ' + esc(s.ball) : '🎳 投球'} ${s.board != null ? `· ${s.board} 板` : ''}</span>
+        <span class="date">${fmtTime(s.at)}</span>
+      </div>
+      <div class="vals">
+        ${s.speedMph != null ? `<span>球速 <b>${s.speedMph} mph</b></span>` : ''}
+        ${s.revRate != null ? `<span>轉速 <b>${s.revRate} rpm</b></span>` : ''}
+        ${s.entryAngleDeg != null ? `<span>入射角 <b>${s.entryAngleDeg}°</b></span>` : ''}
+      </div>
+      <div style="margin-top:8px;display:flex;gap:8px">
+        <button class="btn sm ghost" data-act="del" data-id="${s.id}">刪除</button>
+      </div>
+    </div>`).join('');
+
+  box.querySelectorAll('[data-act="del"]').forEach(b => {
+    b.addEventListener('click', async () => {
+      const s = shots.find(x => x.id === b.dataset.id);
+      if (s && confirm('確定要刪除這筆紀錄？')) await deleteShot(s);
+    });
+  });
+
+  // 統計
+  const withSpeed = shots.filter(s => s.speedMph != null);
+  const withRev = shots.filter(s => s.revRate != null);
+  const avg = a => a.length ? (a.reduce((x, y) => x + y, 0) / a.length) : null;
+  const r = (n, d = 1) => n == null ? '—' : n.toFixed(d);
+  $('statsCard').style.display = 'block';
+  $('statsBody').innerHTML = `
+    <div class="stat-row"><span class="k">總投球數</span><span class="v">${shots.length}</span></div>
+    <div class="stat-row"><span class="k">平均球速</span><span class="v">${r(avg(withSpeed.map(s => s.speedMph)))} mph</span></div>
+    <div class="stat-row"><span class="k">最快球速</span><span class="v">${withSpeed.length ? Math.max(...withSpeed.map(s => s.speedMph)) : '—'} mph</span></div>
+    <div class="stat-row"><span class="k">平均轉速</span><span class="v">${r(avg(withRev.map(s => s.revRate)), 0)} rpm</span></div>
+    <div class="stat-row"><span class="k">最高轉速</span><span class="v">${withRev.length ? Math.max(...withRev.map(s => s.revRate)) : '—'} rpm</span></div>
+  `;
+}
+
+/* ============================================================
+ * 分析
+ * ========================================================== */
+$('btnCoach').addEventListener('click', () => {
+  const name = $('coachBall').value.trim();
+  const list = name ? shots.filter(s => (s.ball || '').includes(name)) : shots;
+  const out = $('coachOut');
+  if (list.length < 2) {
+    out.innerHTML = `<p class="hint warn">${name ? '這個球種還沒有足夠紀錄（需要至少 2 球）。' : '至少要 2 球才能分析。'}</p>`;
+    return;
+  }
+  const sp = list.filter(s => s.speedMph != null).map(s => s.speedMph);
+  const rv = list.filter(s => s.revRate != null).map(s => s.revRate);
+  const bd = list.filter(s => s.board != null).map(s => s.board);
+  const ag = list.filter(s => s.entryAngleDeg != null).map(s => s.entryAngleDeg);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const sd = a => { if (a.length < 2) return null; const m = avg(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
+
+  // 線路一致性：板位標準差越小越準
+  const boardSd = sd(bd);
+  const consistency = boardSd == null ? null : Math.max(0, 100 - boardSd * 22);
+
+  const advice = [];
+  if (avg(sp) != null && avg(sp) < 14) advice.push('平均球速偏低（' + avg(sp).toFixed(1) + ' mph）。出手可以再往前一點、把球推得出去一些，通常能帶到 15–17 mph。');
+  if (avg(rv) != null && avg(rv) < 220) advice.push('平均轉速偏低（' + avg(rv).toFixed(0) + ' rpm）。想讓球進洞更有極限，可以多練「慢速高轉速」的握法與手指轉動。');
+  if (avg(rv) != null && avg(rv) > 320) advice.push('轉速很高（' + avg(rv).toFixed(0) + ' rpm），代表球容易鉤。如果線路不順，可以檢查扣指與手腕的穩定度。');
+  if (avg(ag) != null && avg(ag) < 4) advice.push('入射角偏小（' + avg(ag).toFixed(1) + '°），球進洞的容錯率低。可以嘗試讓手肘往外帶一點點。');
+  if (!advice.length) advice.push('整體數值都在不錯的區間，繼續保持並記錄更多資料找出穩定度。');
+
+  out.innerHTML = `
+    <div class="metric-grid" style="margin-bottom:12px">
+      <div class="metric"><div class="v">${list.length}</div><div class="k">投球數</div></div>
+      <div class="metric"><div class="v">${consistency == null ? '—' : consistency.toFixed(0)}<small>%</small></div><div class="k">線路一致性</div></div>
+    </div>
+    <div class="stat-row"><span class="k">平均球速</span><span class="v">${avg(sp) == null ? '—' : avg(sp).toFixed(1) + ' mph'}</span></div>
+    <div class="stat-row"><span class="k">平均轉速</span><span class="v">${avg(rv) == null ? '—' : avg(rv).toFixed(0) + ' rpm'}</span></div>
+    <div class="stat-row"><span class="k">平均板位</span><span class="v">${avg(bd) == null ? '—' : avg(bd).toFixed(1)}</span></div>
+    <div class="stat-row"><span class="k">板位標準差</span><span class="v">${boardSd == null ? '—' : boardSd.toFixed(2)}</span></div>
+    <div class="stat-row"><span class="k">平均入射角</span><span class="v">${avg(ag) == null ? '—' : avg(ag).toFixed(1) + '°'}</span></div>
+    <div style="margin-top:12px">
+      ${advice.map(a => `<p class="hint">💡 ${esc(a)}</p>`).join('')}
+    </div>`;
+});
+
+/* ============================================================
+ * 設定
+ * ========================================================== */
+function loadCal() {
+  try {
+    const c = JSON.parse(localStorage.getItem('bt_cal') || 'null');
+    if (c) cal = { ...cal, ...c };
+  } catch {}
+  $('calLaneWidth').value = cal.laneWidthIn;
+  $('calArrowDist').value = cal.arrowDistanceIn;
+}
+function saveCal() {
+  cal.laneWidthIn = parseFloat($('calLaneWidth').value) || 41.5;
+  cal.arrowDistanceIn = parseFloat($('calArrowDist').value) || 180;
+  localStorage.setItem('bt_cal', JSON.stringify(cal));
+  toast('校準設定已儲存', 'good');
+}
+['calLaneWidth', 'calArrowDist'].forEach(id => $(id).addEventListener('change', saveCal));
+$('btnCalReset').addEventListener('click', () => {
+  $('calLaneWidth').value = 41.5; $('calArrowDist').value = 180; saveCal();
+});
+
+/* ============================================================
+ * PWA 安裝
+ * ========================================================== */
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvt = e;
+  $('btnInstall').style.display = 'block';
+  $('installTip').classList.add('on');
+});
+async function doInstall() {
+  if (!installEvt) { toast('請用瀏覽器的「加入主畫面」功能', ''); return; }
+  installEvt.prompt();
+  const res = await installEvt.userChoice;
+  if (res.outcome === 'accepted') { toast('開始安裝…', 'good'); $('installTip').classList.remove('on'); }
+  installEvt = null;
+  $('btnInstall').style.display = 'none';
+}
+$('btnInstall').addEventListener('click', doInstall);
+$('btnInstall2').addEventListener('click', doInstall);
+$('btnInstallX').addEventListener('click', () => $('installTip').classList.remove('on'));
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(e => console.warn('SW register failed', e));
+}
+
+/* ============================================================
+ * 連線狀態
+ * ========================================================== */
+function updateConn() {
+  const online = navigator.onLine;
+  $('connBadge').textContent = online ? '線上' : '離線';
+  $('connBadge').className = 'badge' + (online ? ' dbadge' : '');
+}
+window.addEventListener('online', updateConn);
+window.addEventListener('offline', updateConn);
+updateConn();
+
+/* ============================================================
+ * 初始
+ * ========================================================== */
+loadLocal();
+loadCal();
+renderRecords();
+if (!localStorage.getItem('btSeen')) {
+  setTimeout(() => $('signInModal').classList.add('on'), 700);
+}
+try {
+  const rr = await getRedirectResult(auth);
+  if (rr) toast('登入成功', 'good');
+} catch (e) { console.warn(e); }
+</script>
+</body>
+</html>
