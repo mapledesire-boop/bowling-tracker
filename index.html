@@ -1175,6 +1175,10 @@ loadLocal();
 loadCal();
 renderRecords();
 if (!localStorage.getItem('btSeen')) {
+  /* 問過一次就不再開：
+     只有「成功登入」才會設 btSeen 的話，選擇「先不登入」的使用者
+     每次重新開 App 都會再被這個視窗擋住，非常煩人。 */
+  localStorage.setItem('btSeen', '1');
   setTimeout(() => $('signInModal').classList.add('on'), 700);
 }
 try {
