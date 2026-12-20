@@ -349,7 +349,10 @@ import { getDatabase, ref, set, onValue, remove, get } from "https://www.gstatic
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
          signInWithCredential, setPersistence, browserLocalPersistence, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import * as E from './engine.js';
+/* cache-buster：確保瀏覽器不會拿到舊的 engine.js。
+   Service Worker 舊版是 cache-first，會把舊程式留著；
+   加上版本參數後，即使 SW 還在，新舊程式也不會混用。 */
+import * as E from './engine.js?v=4';
 
 /* ============================================================
  * Firebase
