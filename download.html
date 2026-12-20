@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>下載 — 球速分析（Android APK）</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 18px 60px;
+    background: #0b1220; color: #e8eef7;
+    font: 15px/1.7 system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif;
+    display: flex; justify-content: center;
+  }
+  .card {
+    width: 100%; max-width: 560px;
+    background: #141d31; border: 1px solid #24354f; border-radius: 16px;
+    padding: 26px 22px;
+  }
+  h1 { font-size: 21px; margin: 0 0 6px; }
+  .sub { color: #93a6c2; margin: 0 0 22px; font-size: 14px; }
+  .btn {
+    display: block; width: 100%; text-align: center;
+    background: #1d9bf0; color: #fff; text-decoration: none;
+    padding: 15px 18px; border-radius: 12px;
+    font-weight: 700; font-size: 16px;
+  }
+  .btn:hover { background: #1a86cf; }
+  .meta { color: #7f93b0; font-size: 13px; margin: 10px 0 26px; }
+  h2 { font-size: 16px; margin: 26px 0 8px; color: #cfe0f5; }
+  ul { margin: 0; padding-left: 20px; color: #b9c8dd; }
+  li { margin: 4px 0; }
+  .note {
+    margin-top: 26px; padding: 14px 16px; border-radius: 10px;
+    background: #1b2740; border: 1px solid #2b3d5c;
+    font-size: 13.5px; color: #a9bcd6;
+  }
+  .note b { color: #ffd166; }
+  .web { display:block; text-align:center; margin-top: 12px; color:#8fb6dd; font-size:14px; }
+  code { background:#1b2740; padding:2px 6px; border-radius:5px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>球速分析 — Android App</h1>
+  <p class="sub">保齡球投球記錄：球速、轉速、板位、入射角、球道曲線</p>
+
+  <a class="btn" href="./dist/bowling-tracker-debug.apk" download>⬇ 下載 APK（4.3 MB）</a>
+  <p class="meta">球速分析 v1.0.0 · 套件名稱 com.fengle.bowlingtracker · Android 6.0 以上</p>
+
+  <h2>安裝方式</h2>
+  <ul>
+    <li>下載上面的 APK 檔</li>
+    <li>把它傳到 Android 手機（用 USB、雲端硬碟或 LINE 傳給自己都可以）</li>
+    <li>在手機上點開 <code>bowling-tracker-debug.apk</code></li>
+    <li>第一次會問「是否允許安裝未知來源的 App」→ 依畫面提示開啟即可</li>
+    <li>安裝完成後開啟「球速分析」</li>
+  </ul>
+
+  <div class="note">
+    <b>注意</b>：這是測試版本（debug 簽章），Android 會顯示「未知來源」警告，
+    屬於正常現象。若要上架 Google Play，需要正式簽章（keystore）與商店資料。
+  </div>
+
+  <h2>App 與網頁版的差別</h2>
+  <ul>
+    <li>相機權限一次授權，不會每次開啟都跳權限提示</li>
+    <li>離線也能開啟錄影分析（影片完全留在手機本機，不上傳伺服器）</li>
+    <li>獨立 App 圖示，沒有網址列，也不會被瀏覽器關掉</li>
+    <li>是真正的原生 APK，可直接上架 Google Play</li>
+  </ul>
+
+  <h2>不想安裝 App？</h2>
+  <p style="color:#b9c8dd">網頁版功能完全相同，可以「加入主畫面」當成 App 用：</p>
+  <a class="web" href="./">→ 開啟網頁版</a>
+</div>
+</body>
+</html>
