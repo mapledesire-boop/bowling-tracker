@@ -542,21 +542,32 @@ export function drawScoreboardLane(ctx, path, opt = {}) {
   ctx.fill();
 
   /* ---------- POCKET 放大圖（7-10 板） ---------- */
-  const pocketY = deckBot + 20;
-  const sp = 15;
-  const pocketBoards = [10, 9, 8, 7];
+  /* 7-10 板在球道上只佔 3.1 吋，所以用放大圖呈現。
+     放大圖錨定在「真實 pocket 的中點」，再用引線連回球道上的刻度，
+     這樣看的人一眼就知道球是從哪個位置進瓶。 */
+  const realX0 = toX(boardToXIn(10));
+  const realX1 = toX(boardToXIn(7));
+  const pocketCenter = (realX0 + realX1) / 2;
+  const sp = 14;
+  const insetW = sp * 3 + 14;
+  const pocketY = deckBot + 22;
+  const insetCx = Math.max(insetW / 2 + 3, Math.min(w - insetW / 2 - 3, pocketCenter));
+
   ctx.font = 'bold 9px system-ui';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   /* 放大圖底板 */
-  ctx.fillStyle = 'rgba(255,255,255,.55)';
-  const pw = sp * 3 + 20;
-  ctx.fillRect(w / 2 - pw / 2, pocketY - 11, pw, 22);
+  ctx.fillStyle = 'rgba(255,255,255,.60)';
+  ctx.fillRect(insetCx - insetW / 2, pocketY - 10, insetW, 20);
+  ctx.strokeStyle = 'rgba(61,79,107,.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(insetCx - insetW / 2, pocketY - 10, insetW, 20);
+  const pocketBoards = [10, 9, 8, 7];
   for (let i = 0; i < pocketBoards.length; i++) {
-    const bx = w / 2 + (i - 1.5) * sp;
+    const bx = insetCx + (i - 1.5) * sp;
     ctx.beginPath();
-    ctx.arc(bx, pocketY, 8, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,.96)';
+    ctx.arc(bx, pocketY, 7.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.97)';
     ctx.fill();
     ctx.strokeStyle = '#3d4f6b';
     ctx.lineWidth = 1.3;
@@ -564,29 +575,26 @@ export function drawScoreboardLane(ctx, path, opt = {}) {
     ctx.fillStyle = '#1d2a3f';
     ctx.fillText(String(pocketBoards[i]), bx, pocketY + 0.5);
   }
-  /* 括號：連回球道上的真實位置（7~10 板只佔約 3.1 吋） */
-  const realX0 = toX(boardToXIn(10));
-  const realX1 = toX(boardToXIn(7));
-  const bracketY = pocketY + 14;
-  ctx.strokeStyle = 'rgba(45,70,105,.65)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(realX0, bracketY + 7); ctx.lineTo(realX0, bracketY);
-  ctx.lineTo(realX1, bracketY); ctx.lineTo(realX1, bracketY + 7);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 1.5 * sp, pocketY + 9); ctx.lineTo(realX0, bracketY);
-  ctx.moveTo(w / 2 + 1.5 * sp, pocketY + 9); ctx.lineTo(realX1, bracketY);
-  ctx.stroke();
 
-  /* 球道上 7-10 板真實位置的刻度 */
-  ctx.strokeStyle = 'rgba(45,70,105,.45)';
-  ctx.lineWidth = 1;
+  /* 引線：從放大圖兩端連到球道上的真實 pocket 刻度 */
+  const bracketY = pocketY + 13;
+  ctx.strokeStyle = 'rgba(45,70,105,.60)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(insetCx - 1.5 * sp, pocketY + 9); ctx.lineTo(realX0, bracketY);
+  ctx.moveTo(insetCx + 1.5 * sp, pocketY + 9); ctx.lineTo(realX1, bracketY);
+  ctx.stroke();
+  /* 括號 */
+  ctx.beginPath();
+  ctx.moveTo(realX0, bracketY + 6); ctx.lineTo(realX0, bracketY);
+  ctx.lineTo(realX1, bracketY); ctx.lineTo(realX1, bracketY + 6);
+  ctx.stroke();
+  /* 球道上 7-10 板的刻度 */
   for (const b of pocketBoards) {
     const bx = toX(boardToXIn(b));
     ctx.beginPath();
-    ctx.moveTo(bx, bracketY + 7);
-    ctx.lineTo(bx, bracketY + 11);
+    ctx.moveTo(bx, bracketY + 6);
+    ctx.lineTo(bx, bracketY + 9.5);
     ctx.stroke();
   }
 
@@ -646,10 +654,11 @@ export function drawScoreboardLane(ctx, path, opt = {}) {
   if (opt.breakpoint && opt.breakpoint.x != null) {
     const bx = toX(opt.breakpoint.x);
     const by = toY(opt.breakpoint.y ?? PINS_Y - 40);
-    /* 落點小圓點 */
     ctx.fillStyle = '#111';
     ctx.beginPath(); ctx.arc(bx, by, 3.2, 0, Math.PI * 2); ctx.fill();
-    drawSBTag(ctx, bx, by, String(opt.breakpointBoard ?? ''), '#111', -30);
+    /* 標籤放在點的上方；太靠近頂端（瓶台）就改放下方，避免遮住瓶子 */
+    const above = by > topH * 0.30;
+    drawSBTag(ctx, bx, by, String(opt.breakpointBoard ?? ''), '#111', above ? -30 : 26);
   }
 
   /* ---------- 箭頭列板位標記 ---------- */
