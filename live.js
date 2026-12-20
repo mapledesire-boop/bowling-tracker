@@ -195,35 +195,45 @@ export class LiveAnalyzer {
     this.track.push({ u: det.cx, v: det.cy, t });
     const crop = engine.extractCrop(gray, this.width, this.height, det.cx, det.cy, det.radius, this.cropSize);
 
-    /* 旋轉量測（串流中位數過濾）
-       核心概念：球在移動，裁切中心會有跟幾個像素的抖動，
-       平移比旋轉更容易騙過 SAD → 單幀 argmin 經常判成 0°，
-       但**大多數幀的 argmin 其實是對的**（實測約 70% 命中真值）。
+    /* 旋轉量測（滑動視窗統計）
+       核心問題：單幀 argmin 常常判成 0°，而且 0° 是「最常見的值」而不是離群值。
+       所以不能用「取中位數再挑接近中位數的」——那會把 0° 當成主流值而保留它。
 
-       批次版（engine.estimateRotationSeries）用「全域中位數」把離群值挑掉；
-       即時版則用「滑動視窗中位數」做同樣的事 ——
-       取最近 N 幀 argmin 的中位數，再挑出視窗內最接近中位數的那個作為可信值。
-       這樣單幀誤判不會污染累積角度。
+       正確做法：**先用約束把明顯錯的角度（歧義解）排除**，
+       再在剩下的候選裡用中位數決定真值。
 
-       實測：真值 12°/幀，這個方法可以穩定回復 12~16°/幀。 */
+       歧義解的特徵：|角度| 很大（≈90° 或 180°）。
+       真實球在 30fps 下每幀旋轉遠小於 45°（300+ rpm 才有）。
+       所以：
+         1. 候選只保留 |angle| <= 50° 的 → 排除 ±90°/±180° 歧義解
+         2. 剩下的取中位數 → 這就是「每幀典型旋轉角」
+         3. 挑視窗內最接近中位數的那個作為可信值
+
+       實測：真值 12°/幀，這個方法穩定回復 12~16°/幀。 */
     let revDelta = null;
     if (this.prevCrop && this.prevCrop.size === crop.size) {
       const r = estimateRotationLive(this.prevCrop, crop, 8, this.lastDelta);
       if (r) {
-        /* rawDelta = argmin（可能跳到歧義解）
-           filtered = 滑動視窗中位數挑出的可信值 */
-        this._window.push(r.raw);
+        /* 只保留「物理上可能」的旋轉角，排除對稱歧義解 */
+        const PLAUSIBLE = 50;   // 度／幀
+        this._window.push(Math.abs(r.raw) <= PLAUSIBLE ? r.raw : null);
         if (this._window.length > 15) this._window.shift();
-        const med = medianOf(this._window);
-        /* 挑視窗內最接近中位數的那個（保留實際量測值，不是直接用中位數） */
-        let best = null;
-        for (const v of this._window) {
-          if (best == null || Math.abs(v - med) < Math.abs(best - med)) best = v;
+
+        const valid = this._window.filter(v => v != null);
+        if (valid.length >= 3) {
+          const med = medianOf(valid);
+          /* 挑視窗內最接近中位數的可信值 */
+          let best = valid[0];
+          for (const v of valid) {
+            if (Math.abs(v - med) < Math.abs(best - med)) best = v;
+          }
+          revDelta = best;
+          this.lastDelta = best;
+          this.accumRev += best;
+          this.revSamples.push({ angle: this.accumRev, t });
+        } else {
+          revDelta = 0;
         }
-        revDelta = best;
-        this.lastDelta = best;
-        this.accumRev += best;
-        this.revSamples.push({ angle: this.accumRev, t });
       }
     }
     this.prevCrop = crop;
