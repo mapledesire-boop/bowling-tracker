@@ -485,6 +485,7 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
     </p>
     <canvas id="calCanvas" width="640" height="480" style="width:100%;border-radius:12px;background:#0e1728;cursor:crosshair;touch-action:none"></canvas>
     <p class="hint" id="calStatus">已選 0 / 4 點</p>
+    <p class="hint" id="calStep" style="color:var(--accent);margin-top:2px;font-weight:600">① 請點「近端左側」的球道邊界（gutter 內緣）</p>
     <div class="row" style="margin-top:10px">
       <button class="btn ghost" id="calResetPts">重選</button>
       <button class="btn primary" id="calApply" disabled>套用</button>
@@ -1691,6 +1692,20 @@ $('btnCoach').addEventListener('click', () => {
  * 幾何校準（tap 4 點）
  * ========================================================== */
 let calPts = [];          // 影像座標（已縮放到分析尺寸）
+
+/** 校準步驟提示：依序引導使用者點 4 個角 */
+const CAL_STEPS = [
+  '① 請點「近端左側」的球道邊界（gutter 內緣）',
+  '② 請點「近端右側」的球道邊界',
+  '③ 請點「遠端右側」的球道邊界',
+  '④ 請點「遠端左側」的球道邊界',
+  '✅ 四點選好了，請按「套用」完成校準',
+];
+function updateCalStep() {
+  const el = $('calStep');
+  if (!el) return;
+  el.textContent = CAL_STEPS[Math.min(calPts.length, CAL_STEPS.length - 1)];
+}
 let calImage = null;      // 保留一張參考圖（畫在 canvas 上讓使用者點）
 let calLastFrame = null;  // 最近一次分析影片的第一幀（供校準使用）
 let lastVideoBlob = null; // 最近一次分析的影片（校準後可直接重新分析）
@@ -1701,6 +1716,7 @@ function openCalibration() {
   $('calModal').classList.add('on');
   $('calStatus').textContent = '已選 0 / 4 點';
   $('calApply').disabled = true;
+  updateCalStep();
   drawCalCanvas();
 }
 
@@ -1751,9 +1767,10 @@ $('calCanvas').addEventListener('click', ev => {
   calPts.push({ u, v });
   $('calStatus').textContent = `已選 ${calPts.length} / 4 點`;
   $('calApply').disabled = calPts.length !== 4;
+  updateCalStep();
   drawCalCanvas();
 });
-$('calResetPts').addEventListener('click', () => { calPts = []; $('calStatus').textContent = '已選 0 / 4 點'; $('calApply').disabled = true; drawCalCanvas(); });
+$('calResetPts').addEventListener('click', () => { calPts = []; $('calStatus').textContent = '已選 0 / 4 點'; $('calApply').disabled = true; updateCalStep(); drawCalCanvas(); });
 $('calClose').addEventListener('click', () => $('calModal').classList.remove('on'));
 /** 準備校準用的參考圖：優先用最近一次分析影片的第一幀（視角一致 → 最準） */
 function prepareCalImage() {
