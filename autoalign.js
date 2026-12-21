@@ -45,6 +45,10 @@
  * 0. 幾何工具
  * ========================================================== */
 
+/* 除錯開關：Node 端用 AA_DEBUG=1 開啟；
+   瀏覽器端沒有 process.env，用 typeof 防護避免 ReferenceError。 */
+const DEBUG = (typeof process !== 'undefined' && process.env && process.env.AA_DEBUG) ? true : false;
+
 /** 正規化直線 a*u + b*v + c = 0（法向量長度 = 1） */
 function normLine(a, b, c) {
   const n = Math.hypot(a, b) || 1;
@@ -728,7 +732,7 @@ export function autoAlign(gray, w, h, opt = {}) {
     };
   }
   evidence.transversals.push({ kind: 'arrows', count: arrows.count, span: arrows.span });
-  if (process.env.AA_DEBUG) {
+  if (DEBUG) {
     console.error('[aa] arrows pts:', arrows.points.slice().sort((a,b)=>a.u-b.u).map(p=>`(${p.u.toFixed(0)},${p.v.toFixed(0)})`).join(' '));
     console.error('[aa] left mean', edges.left.mean.map(v=>v.toFixed(1)), 'right mean', edges.right.mean.map(v=>v.toFixed(1)));
   }
@@ -755,7 +759,7 @@ export function autoAlign(gray, w, h, opt = {}) {
       headPin: pins.headPin ? { cx: pins.headPin.cx, cy: pins.headPin.cy } : null,
     });
   }
-  if (process.env.AA_DEBUG && pins) console.error('[aa] pins cx,cy', pins.cx.toFixed(1), pins.cy.toFixed(1), 'span', pins.span);
+  if (DEBUG && pins) console.error('[aa] pins cx,cy', pins.cx.toFixed(1), pins.cy.toFixed(1), 'span', pins.span);
 
   /* --- 2.4 線性化求解（比座標下降穩定得多） ---
      核心想法：把「相應線對」寫成線性方程，直接解出單應性矩陣。
@@ -1060,7 +1064,7 @@ export function autoAlign(gray, w, h, opt = {}) {
           if (stepY < 0.01 && stepV < 0.01 && stepD < 0.2) break;
         }
       }
-      if (process.env.AA_DEBUG) {
+      if (DEBUG) {
         console.error(`[aa] rev=${rev} off=${off} ay=${arrowY.toFixed(2)} vo=${vOff.toFixed(2)} pd=${pinDepth} cost=${cost.toFixed(4)}`);
       }
       if (Number.isFinite(cost) && (!best || cost < best.cost)) {
@@ -1090,7 +1094,7 @@ export function autoAlign(gray, w, h, opt = {}) {
   });
   warnings.push(...checks.warnings);
 
-  if (process.env.AA_DEBUG) {
+  if (DEBUG) {
     console.error(`[aa] arrowY=${best.arrowY.toFixed(2)} vOff=${best.vOff.toFixed(2)} rev=${best.rev} off=${best.off} cost=${best.cost.toFixed(3)}`);
   }
   let conf = confidenceOf(best.cost, checks, evidence, arrows);

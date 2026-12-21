@@ -1,12 +1,14 @@
 /* sw.js — Service Worker：讓 App 可安裝、離線可用 */
 /* 快取版本：每次更新 App 檔案時請 +1，否則舊版會被 Service Worker 一直留著 */
-const CACHE = 'bowling-tracker-v13';
+const CACHE = 'bowling-tracker-v14';
 const CORE = [
   './',
   './index.html',
   './engine.js',
   './live.js',
   './live-worker.js',
+  './align.js',
+  './autoalign.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

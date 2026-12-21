@@ -32,6 +32,7 @@ jobs:
           node test-engine.mjs
           node test-symmetry.mjs
           node test-live.mjs
+          node test-align.mjs
 
       - name: 產生測試影格並跑端對端驗證
         run: |

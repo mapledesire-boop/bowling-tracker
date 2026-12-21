@@ -211,6 +211,34 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
 .modal-box h3{margin:0 0 14px;font-size:17px;font-weight:800}
 .modal-close{position:absolute;top:14px;right:16px;background:none;color:var(--muted);font-size:24px;line-height:1;padding:4px}
 
+/* ---------- 對準球道（全螢幕梯形框） ----------
+   需求：量測工具裡要能「在相機中看到框住球道的線（梯形＋斜線）」，
+   讓使用者知道相機該怎麼擺。這個彈窗要蓋掉畫面上所有其他選項，
+   所以用獨立的高 z-index 層（5000），不是 .modal（2000）。 */
+.align-modal{position:fixed;inset:0;z-index:5000;display:none;background:#000;overflow:hidden}
+.align-modal.on{display:block}
+.align-modal video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.align-modal canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none}
+.align-close{position:absolute;top:calc(12px + var(--safeT));right:12px;width:42px;height:42px;border-radius:50%;
+  background:rgba(10,16,28,.74);backdrop-filter:blur(8px);border:1px solid rgba(160,200,255,.3);
+  color:#fff;font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;z-index:2}
+.align-close:active{transform:scale(.92)}
+.align-status{position:absolute;top:calc(14px + var(--safeT));left:14px;padding:6px 12px;border-radius:999px;
+  background:rgba(10,16,28,.74);backdrop-filter:blur(8px);border:1px solid rgba(160,200,255,.25);
+  color:var(--muted);font-size:12px;font-weight:700;line-height:1.3;z-index:2}
+.align-status.ok{color:#34d399;border-color:rgba(52,211,153,.55);background:rgba(12,38,30,.78)}
+.align-status.near{color:#fbbf24;border-color:rgba(251,191,36,.5);background:rgba(40,32,8,.78)}
+.align-hint{position:absolute;left:14px;right:14px;bottom:calc(16px + var(--safeB));padding:11px 14px;border-radius:14px;
+  background:rgba(10,16,28,.80);backdrop-filter:blur(10px);border:1px solid rgba(160,200,255,.22);
+  color:#dbe7ff;font-size:13px;line-height:1.6;text-align:center;transition:opacity .45s;z-index:2}
+.align-hint.fade{opacity:0}
+.align-hint b{color:#fff}
+.align-hint .hl{color:#22d3ee;font-weight:700}
+.align-reset{position:absolute;top:calc(64px + var(--safeT));right:12px;padding:7px 13px;border-radius:999px;
+  background:rgba(10,16,28,.74);backdrop-filter:blur(8px);border:1px solid rgba(160,200,255,.3);
+  color:#cfe0ff;font-size:12px;font-weight:700;z-index:2}
+.align-reset:active{transform:scale(.95)}
+
 /* 安裝提示 */
 .install-tip{position:fixed;left:14px;right:14px;bottom:calc(16px + var(--safeB));z-index:80;
   background:var(--card);border:1px solid var(--accent);border-radius:14px;padding:13px 15px;
@@ -333,6 +361,7 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
         建議：<b>固定機位</b>、<b>不縮放</b>、<b>60fps</b>（若支援）、全程可見球。
       </p>
       <button class="btn primary" id="btnStart">🎬 開始錄影量測</button>
+      <button class="btn ghost" id="btnAlignOpen" style="margin-top:9px">📐 對準球道（看框線調整相機）</button>
       <button class="btn ghost" id="btnUpload" style="margin-top:9px">📁 從影片檔分析</button>
       <input type="file" id="fileInput" accept="video/*" style="display:none">
     </div>
@@ -490,6 +519,19 @@ canvas.lane{width:100%;border-radius:12px;background:#0e1728;display:block}
       <button class="btn ghost" id="calResetPts">重選</button>
       <button class="btn primary" id="calApply" disabled>套用</button>
     </div>
+  </div>
+</div>
+
+<!-- 對準球道（全螢幕；盖住所有其他選項） -->
+<div class="align-modal" id="alignModal">
+  <video id="alignVideo" playsinline muted autoplay></video>
+  <canvas id="alignCanvas"></canvas>
+  <div class="align-status" id="alignStatus">正在開啟相機…</div>
+  <button class="align-close" id="alignClose" aria-label="關閉">✕</button>
+  <button class="align-reset" id="alignReset">自動對框</button>
+  <div class="align-hint" id="alignHint">
+    把手機<b>側向</b>對準球道，讓<b class="hl">藍色斜線</b>沿著球道左右邊緣<br>
+    <span style="opacity:.75">框住球道後，量測的板位與球道換算才準</span>
   </div>
 </div>
 
@@ -760,6 +802,74 @@ async function startCamera() {
   }
 }
 
+/* ============================================================
+ * 對準球道（全螢幕梯形框）
+ * ============================================================ */
+let alignGuide = null;
+let alignStream = null;
+let alignOwnsStream = false;   // alignStream 是否是這個彈窗自己開的（關閉時要不要停掉）
+
+async function openAlignGuide() {
+  const modal = $('alignModal');
+  const video = $('alignVideo');
+  const statusEl = $('alignStatus');
+  const hintEl = $('alignHint');
+  modal.classList.add('on');
+  statusEl.textContent = '正在開啟相機…';
+  hintEl.classList.remove('fade');
+
+  try {
+    /* 若量測相機已經開著 → 直接共用同一個串流（部分手機不允許同時開兩個相機） */
+    if (mediaStream) {
+      alignStream = mediaStream;
+      alignOwnsStream = false;
+    } else {
+      alignStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false,
+      });
+      alignOwnsStream = true;
+    }
+    video.srcObject = alignStream;
+    await video.play();
+  } catch (e) {
+    console.error(e);
+    statusEl.textContent = '無法開啟相機：' + (e?.message || e);
+    return;
+  }
+
+  if (!alignGuide) {
+    alignGuide = new AlignGuide({
+      video, canvas: $('alignCanvas'), statusEl, hintEl,
+    });
+  }
+  alignGuide.start();
+
+  /* 進畫面後 6 秒把提示淡出，讓使用者專注在畫面 */
+  setTimeout(() => { hintEl.classList.add('fade'); }, 6000);
+}
+
+function closeAlignGuide() {
+  const modal = $('alignModal');
+  if (alignGuide) alignGuide.stop();
+  const video = $('alignVideo');
+  if (video) { try { video.pause(); } catch {} video.srcObject = null; }
+  /* 只停掉自己開的串流；共用主畫面的相機串流不能停（那會影響量測） */
+  if (alignOwnsStream && alignStream) {
+    for (const t of alignStream.getTracks()) { try { t.stop(); } catch {} }
+  }
+  alignStream = null;
+  alignOwnsStream = false;
+  modal.classList.remove('on');
+}
+
+$('btnAlignOpen').addEventListener('click', openAlignGuide);
+$('alignClose').addEventListener('click', closeAlignGuide);
+$('alignReset').addEventListener('click', () => {
+  if (alignGuide) alignGuide.reset();
+  toast('已重設為自動對框（跟著偵測到的球道走）', '');
+});
+
 function startRecording() {
   if (!mediaStream) return;
   chunks = [];
@@ -818,6 +928,7 @@ function stopRecording() {
  * 即時量測：邊拍邊算
  * ========================================================== */
 import * as L from './live.js?v=8';
+import { AlignGuide } from './align.js?v=2';
 
 /** 建立（或重建）即時分析器的單應性矩陣 */
 function liveHomography(aw, ah) {  if (cal.calibrated && cal.calibSrc && cal.calibDst) {
